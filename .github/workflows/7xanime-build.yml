@@ -283,16 +283,16 @@ jobs:
           # progress from the current finger position so reversing follows the finger.
           if 'if (session.isFullscreen && session.direction === "collapse" && session.inlineTarget)' not in viewport:
               raise SystemExit("Fullscreen swipe-down must return to the inline watch page before minimising")
-          if 'const directionalDistance = session.direction === "collapse" ? deltaY : -deltaY' not in viewport or 'finalDirectionalDistance / SWIPE_ANIMATION_DISTANCE' not in viewport:
-              raise SystemExit("Player swipe progress must follow the current locked-direction distance")
+          if 'const directionalDistance = session.direction === "collapse" ? deltaY : -deltaY' not in viewport or 'const collapseProgress = Math.min(1, Math.max(0, travelDistance / maxVerticalTravel))' not in viewport:
+              raise SystemExit("Player swipe progress must map across the full travel distance in the locked direction")
           if 'const target = session.isFullscreen' not in viewport or '? session.inlineTarget' not in viewport or 'followVerticalDistance' not in viewport or 'session.miniTarget' not in viewport or 'const verticalTravel' not in viewport:
               raise SystemExit("Fullscreen exit and inline minimisation must preserve state-specific targets, finger tracking, and continuous mini-player sizing")
-          if 'Math.pow(1 - collapseProgress, 3)' not in viewport or 'collapseTarget?: RectSnapshot' not in viewport or 'collapseOrigin?: RectSnapshot' not in viewport or 'originalRect.left - collapseOrigin.left) * sharedScale' not in viewport or 'element.style.translate = `${translateX}px ${translateY}px`' not in viewport:
-              raise SystemExit("The watch page must share the player's affine scale and finger-tracked trajectory toward the mini-player dock")
-          if 'if (direction === "expand")' not in viewport or 'element.style.zIndex = "10003"' not in viewport or 'page surfaces behind the player' not in viewport:
+          if 'computeMiniTargetRect' not in viewport or 'Math.pow(progress, 1.35)' not in viewport or 'clearDocumentTextSelection' not in viewport:
+              raise SystemExit("YouTube-style collapse must use responsive dock geometry, eased shape curve, and selection clearing")
+          if 'if (direction === "expand")' not in viewport or 'element.style.zIndex = "10003"' not in viewport:
               raise SystemExit("Only fullscreen expansion may layer the watch-page surfaces above the video preview")
           if "ancillaryRectsRef.current.set(element" not in viewport or "element.style.scale = original.scale" not in viewport:
-              raise SystemExit("The shared watch-page motion must restore its original geometry after a cancelled gesture")
+              raise SystemExit("The watch-page swipe motion must restore its original geometry after a cancelled gesture")
           if 'mode: "pending" | "drag" | "expand"' in viewport or 'drag.mode === "expand"' in viewport or 'drag.swipeSession' in viewport:
               raise SystemExit("Mini-player upward swipes must not invoke the fullscreen expansion gesture")
           if 'dispatchPlayerAction("expand-mini-player")' not in viewport or 'if (!drag.moved || drag.mode === "pending")' not in viewport:
