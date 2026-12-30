@@ -4,12 +4,12 @@ import React from "react";
 import { useGetSpotlightAnime } from "@/query/get-spotlight-anime";
 import { useGetRecentAnime } from "@/query/get-recent-anime";
 import dynamic from "next/dynamic";
+import HeroSection from "@/components/hero-section";
 import AnimeShelf from "@/components/anime-shelf";
 import ContinueWatching from "@/components/continue-watching";
 import DeferredAnimeShelf from "@/components/deferred-anime-shelf";
 import DeferredMount from "@/components/deferred-mount";
 
-const HeroSection = dynamic(() => import("@/components/hero-section"));
 const AnimeSchedule = dynamic(() => import("@/components/anime-schedule"));
 const RecentCommentsSection = dynamic(() => import("@/components/recent-comments-section"));
 

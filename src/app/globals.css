@@ -204,6 +204,16 @@ html.sevenx-pip-mode [data-player-viewport="true"] {
 }
 
 
+/* Prevent accidental Android text-selection FloatingToolbar popups while swiping the player. */
+html[data-player-swipe-direction="collapse"] body,
+html[data-player-swipe-direction="expand"] body,
+html[data-player-swipe-direction="restore"] body,
+[data-player-viewport="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 /* Do not expose the Chromium native PiP affordance on any accessible video element. */
 video::-webkit-media-controls-picture-in-picture-button {
   display: none !important;

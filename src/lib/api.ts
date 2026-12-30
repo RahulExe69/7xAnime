@@ -69,3 +69,9 @@ api.interceptors.request.use(async (config) => {
   }
   return config;
 });
+
+if (localBackendEnabled && typeof window !== "undefined" && Capacitor.isNativePlatform()) {
+  void ensureLocalBackendStarted().catch(() => {
+    // Individual API requests retry and surface startup errors normally.
+  });
+}

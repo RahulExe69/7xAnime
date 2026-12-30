@@ -59,11 +59,11 @@ type NativeSwipeSession = {
   velocityY: number;
 };
 
-const SWIPE_THRESHOLD = 72;
-const SWIPE_MAX_X_DRIFT = 120;
+const SWIPE_THRESHOLD = 84;
+const SWIPE_MAX_X_DRIFT = 140;
 const SWIPE_TOUCH_SLOP = 8;
-const SWIPE_FLING_DISTANCE = 34;
-const SWIPE_FLING_VELOCITY = 680;
+const SWIPE_FLING_DISTANCE = 32;
+const SWIPE_FLING_VELOCITY = 520;
 const SWIPE_ANIMATION_DISTANCE = 240;
 // Keep the finger-tracked fullscreen preview elastic but deliberately bounded.
 // Once the swipe commits, FLIP animates from this small stretch into fullscreen.
@@ -81,9 +81,47 @@ const fullscreenSwipePreviewTarget = (origin: RectSnapshot): RectSnapshot => {
   };
 };
 
-const shouldCommitVerticalSwipe = (distance: number, velocityTowardGesture: number) =>
-  distance >= SWIPE_THRESHOLD ||
-  (distance >= SWIPE_FLING_DISTANCE && velocityTowardGesture >= SWIPE_FLING_VELOCITY);
+// Mirror the responsive mini-player dock geometry defined in globals.css so the
+// swipe-down preview lands pixel-for-pixel on the resting mini-player card.
+const computeMiniTargetRect = (viewportWidth: number, viewportHeight: number, safeBottom: number): RectSnapshot => {
+  if (viewportWidth >= 768) {
+    const targetWidth = Math.min(360, Math.max(190, viewportWidth - 48));
+    const targetHeight = targetWidth * 9 / 16;
+    return {
+      left: viewportWidth - targetWidth - 24,
+      top: viewportHeight - 24 - targetHeight,
+      width: targetWidth,
+      height: targetHeight,
+    };
+  }
+  const targetWidth = Math.min(Math.max(190, viewportWidth * 0.58), Math.min(360, viewportWidth - 24));
+  const targetHeight = targetWidth * 9 / 16;
+  return {
+    left: viewportWidth - targetWidth - 12,
+    top: viewportHeight - 88 - safeBottom - targetHeight,
+    width: targetWidth,
+    height: targetHeight,
+  };
+};
+
+const clearDocumentTextSelection = () => {
+  try {
+    const selection = window.getSelection?.();
+    if (selection && selection.rangeCount > 0) {
+      selection.removeAllRanges();
+    }
+  } catch {
+    // Selection API may be restricted inside some WebViews.
+  }
+};
+
+const shouldCommitVerticalSwipe = (distance: number, velocityTowardGesture: number, maxTravel?: number) => {
+  const dynamicThreshold = maxTravel && maxTravel > 0
+    ? Math.min(SWIPE_THRESHOLD + 48, Math.max(SWIPE_THRESHOLD, maxTravel * 0.24))
+    : SWIPE_THRESHOLD;
+  return distance >= dynamicThreshold ||
+    (distance >= SWIPE_FLING_DISTANCE && velocityTowardGesture >= SWIPE_FLING_VELOCITY);
+};
 
 export function PlayerViewport({
   children,
@@ -101,6 +139,7 @@ export function PlayerViewport({
   const nativeSwipeRef = useRef<NativeSwipeSession | null>(null);
   const pointerSwipeRef = useRef<NativeSwipeSession | null>(null);
   const swipePreviewActiveRef = useRef(false);
+  const restoreTimersRef = useRef<number[]>([]);
   const ancillaryStylesRef = useRef(new Map<HTMLElement, { opacity: string; pointerEvents: string; transition: string; translate: string; transform: string; transformOrigin: string; willChange: string; position: string; zIndex: string; scale: string }>());
   const ancillaryRectsRef = useRef(new Map<HTMLElement, RectSnapshot>());
   const routeContentStyleRef = useRef<{ element: HTMLElement; opacity: string; pointerEvents: string; transition: string; translate: string; transform: string; transformOrigin: string; willChange: string; position: string; zIndex: string; scale: string } | null>(null);
@@ -138,10 +177,9 @@ export function PlayerViewport({
     rootRef.current?.style.setProperty("--mini-player-offset", `${normalized.x}px ${normalized.y}px`);
   }, []);
 
-  // Move the surrounding watch-page content with the video as it minimises, while fading it out in sync.
-  // Animate watch UI into the same lower-right corner as the mini-player.
-  // Sibling surfaces converge on that target rather than drifting in unrelated
-  // directions while fading, so the whole screen feels attached to the player.
+  // YouTube-style minimize transition: keep surrounding watch-page content full
+  // width while smoothly gliding downward and fading behind the floating player
+  // (instead of shrinking every card/label into a crooked corner postcard).
   const applySwipeContentProgress = useCallback((
     rawProgress: number,
     direction: "collapse" | "expand" | "restore",
@@ -149,18 +187,32 @@ export function PlayerViewport({
     collapseTarget?: RectSnapshot,
     collapseOrigin?: RectSnapshot,
   ) => {
-    // Keep the page and player on one shared drag distance. The viewport is
-    // moved by applyPlayerPreview while its sibling surfaces receive the same
-    // translate below; opacity has its own progress curve so it can fade out
-    // early without capping the player's movement away from the user's finger.
+    if (restoreTimersRef.current.length > 0) {
+      restoreTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      restoreTimersRef.current = [];
+    }
     const progress = Math.min(1, Math.max(0, rawProgress));
+    const maxVerticalTravel = collapseTarget && collapseOrigin
+      ? Math.max(1, collapseTarget.top - collapseOrigin.top)
+      : SWIPE_ANIMATION_DISTANCE;
     const collapseProgress = direction === "collapse"
-      ? Math.min(1, Math.max(0, rawDistance / SWIPE_ANIMATION_DISTANCE))
+      ? Math.min(1, Math.max(0, rawDistance / maxVerticalTravel))
       : progress;
-    const opacity = String(direction === "restore" ? progress : direction === "collapse" ? Math.pow(1 - collapseProgress, 3) : 1 - progress);
-    const blockInteractions = direction === "restore" ? progress < 0.96 : (direction === "collapse" ? collapseProgress : progress) > 0.04;
+    const opacity = String(
+      direction === "restore"
+        ? progress
+        : direction === "collapse"
+          ? Math.pow(Math.max(0, 1 - collapseProgress * 1.45), 2)
+          : 1 - progress,
+    );
+    const blockInteractions = direction === "restore"
+      ? progress < 0.96
+      : (direction === "collapse" ? collapseProgress : progress) > 0.04;
     const viewport = rootRef.current;
     const playerHost = viewport?.closest<HTMLElement>("[data-persistent-watch-player]") ?? null;
+    const verticalShift = direction === "collapse"
+      ? Math.min(Math.max(0, rawDistance), maxVerticalTravel) * 0.55
+      : 0;
 
     const fadeElement = (element: HTMLElement) => {
       if (!ancillaryStylesRef.current.has(element)) {
@@ -181,49 +233,35 @@ export function PlayerViewport({
           left: rect.left, top: rect.top, width: rect.width, height: rect.height,
         });
       }
+      const original = ancillaryStylesRef.current.get(element);
+      const originalRect = ancillaryRectsRef.current.get(element);
       element.style.transition = "none";
-      // During fullscreen expansion the page masks the elastic video edges. For
-      // minimising, keep page surfaces behind the player so labels never paint
-      // over the anime frame while the two converge into the dock.
       if (direction === "expand") {
         element.style.position = "relative";
         element.style.zIndex = "10003";
       } else {
-        element.style.position = ancillaryStylesRef.current.get(element)?.position ?? "";
-        element.style.zIndex = ancillaryStylesRef.current.get(element)?.zIndex ?? "";
+        element.style.position = original?.position ?? "";
+        element.style.zIndex = original?.zIndex ?? "";
       }
-      element.style.opacity = opacity;
-      element.style.pointerEvents = blockInteractions
-        ? "none"
-        : ancillaryStylesRef.current.get(element)?.pointerEvents ?? "";
-      const original = ancillaryStylesRef.current.get(element);
-      const originalRect = ancillaryRectsRef.current.get(element);
       element.style.transform = original?.transform ?? "";
       element.style.transformOrigin = original?.transformOrigin ?? "";
-      if (direction === "collapse" && collapseTarget && collapseOrigin && originalRect) {
-        // Apply the same affine transform to every watch-page surface as to the
-        // player: identical scale, X interpolation, and finger-tracked Y travel.
-        // Using one shared origin prevents each label/card from independently
-        // converging on the dock (which made the page feel like detached layers).
-        const targetScale = collapseTarget.width / Math.max(1, collapseOrigin.width);
-        const sharedScale = 1 + (targetScale - 1) * collapseProgress;
-        const currentLeft = collapseOrigin.left +
-          (collapseTarget.left - collapseOrigin.left) * collapseProgress;
-        const maxVerticalTravel = Math.max(0, collapseTarget.top - collapseOrigin.top);
-        const verticalTravel = Math.min(Math.max(0, rawDistance), maxVerticalTravel);
-        const currentTop = collapseOrigin.top + verticalTravel;
-        const translateX = currentLeft +
-          (originalRect.left - collapseOrigin.left) * sharedScale - originalRect.left;
-        const translateY = currentTop +
-          (originalRect.top - collapseOrigin.top) * sharedScale - originalRect.top;
-        element.style.transformOrigin = "top left";
-        element.style.translate = `${translateX}px ${translateY}px`;
-        element.style.scale = String(sharedScale);
+      element.style.scale = original?.scale ?? "";
+      if (direction === "collapse") {
+        const isAbovePlayer = !!collapseOrigin && !!originalRect && originalRect.top < collapseOrigin.top;
+        const elementOpacity = isAbovePlayer
+          ? Math.max(0, 1 - collapseProgress * 4)
+          : Math.pow(Math.max(0, 1 - collapseProgress * 1.45), 2);
+        element.style.opacity = String(elementOpacity);
+        element.style.translate = `0px ${isAbovePlayer ? verticalShift * 0.3 : verticalShift}px`;
+        element.style.willChange = "opacity, translate";
       } else {
+        element.style.opacity = opacity;
         element.style.translate = original?.translate ?? "";
-        element.style.scale = original?.scale ?? "";
+        element.style.willChange = "opacity";
       }
-      element.style.willChange = direction === "collapse" ? "opacity, translate, scale" : "opacity";
+      element.style.pointerEvents = blockInteractions
+        ? "none"
+        : original?.pointerEvents ?? "";
     };
 
     if (viewport && playerHost) {
@@ -240,40 +278,6 @@ export function PlayerViewport({
     }
 
     const routeContent = document.querySelector<HTMLElement>("[data-persistent-route-content]");
-    if (direction === "collapse" && !isMiniPlayer && routeContent && collapseTarget && collapseOrigin) {
-      if (!routeContentStyleRef.current || routeContentStyleRef.current.element !== routeContent) {
-        routeContentStyleRef.current = {
-          element: routeContent,
-          opacity: routeContent.style.opacity,
-          pointerEvents: routeContent.style.pointerEvents,
-          transition: routeContent.style.transition,
-          translate: routeContent.style.translate,
-          transform: routeContent.style.transform,
-          transformOrigin: routeContent.style.transformOrigin,
-          willChange: routeContent.style.willChange,
-          position: routeContent.style.position,
-          zIndex: routeContent.style.zIndex,
-          scale: routeContent.style.scale,
-        };
-      }
-      // Treat the entire watch page as one surface. Its transform uses the
-      // exact same origin, scale, and drag distance as the player, avoiding
-      // independently drifting cards/labels during the mini-player transition.
-      const targetScale = collapseTarget.width / Math.max(1, collapseOrigin.width);
-      const sharedScale = 1 + (targetScale - 1) * collapseProgress;
-      const currentLeft = collapseOrigin.left +
-        (collapseTarget.left - collapseOrigin.left) * collapseProgress;
-      const maxVerticalTravel = Math.max(0, collapseTarget.top - collapseOrigin.top);
-      const verticalTravel = Math.min(Math.max(0, rawDistance), maxVerticalTravel);
-      const currentTop = collapseOrigin.top + verticalTravel;
-      routeContent.style.transition = "none";
-      routeContent.style.transformOrigin = "top left";
-      routeContent.style.translate = `${currentLeft - collapseOrigin.left}px ${currentTop - collapseOrigin.top}px`;
-      routeContent.style.scale = String(sharedScale);
-      routeContent.style.opacity = opacity;
-      routeContent.style.pointerEvents = blockInteractions ? "none" : routeContentStyleRef.current.pointerEvents;
-      routeContent.style.willChange = "opacity, translate, scale";
-    }
     if (direction === "expand" && isMiniPlayer && routeContent) {
       if (!routeContentStyleRef.current || routeContentStyleRef.current.element !== routeContent) {
         routeContentStyleRef.current = {
@@ -310,17 +314,21 @@ export function PlayerViewport({
       }
     }
 
-    document.documentElement.style.setProperty("--player-swipe-progress", String(progress));
+    document.documentElement.style.setProperty("--player-swipe-progress", String(collapseProgress));
     document.documentElement.dataset.playerSwipeDirection = direction;
   }, [isMiniPlayer]);
 
   const clearSwipeContentProgress = useCallback((animate = false) => {
+    if (restoreTimersRef.current.length > 0) {
+      restoreTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      restoreTimersRef.current = [];
+    }
     const restore = (element: HTMLElement, original: {
       opacity: string; pointerEvents: string; transition: string; translate: string;
       transform: string; transformOrigin: string; willChange: string; position: string; zIndex: string; scale: string;
     }) => {
       if (animate) {
-        element.style.transition = "opacity 180ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), translate 180ms ease-out, scale 180ms ease-out";
+        element.style.transition = "opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1), translate 200ms cubic-bezier(0.22, 1, 0.36, 1), scale 200ms cubic-bezier(0.22, 1, 0.36, 1)";
         element.style.opacity = original.opacity;
         element.style.pointerEvents = original.pointerEvents;
         element.style.translate = original.translate;
@@ -330,7 +338,8 @@ export function PlayerViewport({
         element.style.zIndex = original.zIndex;
         element.style.scale = original.scale;
         element.style.willChange = original.willChange;
-        window.setTimeout(() => { element.style.transition = original.transition; }, 200);
+        const timer = window.setTimeout(() => { element.style.transition = original.transition; }, 220);
+        restoreTimersRef.current.push(timer);
       } else {
         element.style.opacity = original.opacity;
         element.style.pointerEvents = original.pointerEvents;
@@ -360,19 +369,20 @@ export function PlayerViewport({
     target: RectSnapshot,
     rawProgress: number,
     followVerticalDistance?: number,
+    isCollapseDock = false,
   ) => {
     const node = rootRef.current;
     if (!node || origin.width <= 0 || origin.height <= 0) return;
     const progress = Math.min(1, Math.max(0, rawProgress));
-    const left = origin.left + (target.left - origin.left) * progress;
-    // During inline-to-mini collapse, vertical travel remains attached to the
-    // finger while X/size interpolate toward the mini-player dock. On release,
-    // the route FLIP finishes the final few pixels into the docked rectangle.
+    // YouTube-style easing: stay close to full width early in the pull, then
+    // smoothly tuck and shrink into the bottom-right mini dock as you reach it.
+    const shapeProgress = isCollapseDock ? Math.pow(progress, 1.35) : progress;
+    const left = origin.left + (target.left - origin.left) * shapeProgress;
     const top = followVerticalDistance == null
       ? origin.top + (target.top - origin.top) * progress
       : origin.top + Math.max(0, followVerticalDistance);
-    const width = origin.width + (target.width - origin.width) * progress;
-    const height = origin.height + (target.height - origin.height) * progress;
+    const width = origin.width + (target.width - origin.width) * shapeProgress;
+    const height = origin.height + (target.height - origin.height) * shapeProgress;
     const scaleX = width / origin.width;
     const scaleY = height / origin.height;
     const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
@@ -380,25 +390,27 @@ export function PlayerViewport({
     const targetIsFullscreen = target.width >= viewportWidth * 0.92 && target.height >= viewportHeight * 0.92;
     const originRadius = target.width < origin.width * 0.75 ? 16 : 14;
     const targetRadius = targetIsFullscreen ? 0 : 14;
-    const borderRadius = originRadius + (targetRadius - originRadius) * progress;
+    const borderRadius = originRadius + (targetRadius - originRadius) * shapeProgress;
     if (progress <= 0) {
-      // Returning to the gesture origin is an exact reset, not another
-      // animation; release the compositor hint immediately.
       node.style.transform = "";
       node.style.transformOrigin = "";
       node.style.borderRadius = "";
+      node.style.boxShadow = "";
+      node.style.borderColor = "";
       node.style.transition = "";
       node.style.willChange = "";
       node.style.zIndex = "";
     } else {
-      // A live scale preview must paint above sibling page sections; otherwise
-      // later content is composited over the enlarged iframe as ghost layers.
       node.style.zIndex = "10002";
       node.style.transition = "none";
       node.style.transformOrigin = "top left";
       node.style.willChange = "transform";
       node.style.transform = `translate3d(${left - origin.left}px, ${top - origin.top}px, 0) scale(${scaleX}, ${scaleY})`;
       node.style.borderRadius = `${borderRadius}px`;
+      if (isCollapseDock) {
+        const shadowAlpha = (0.35 + shapeProgress * 0.25).toFixed(2);
+        node.style.boxShadow = `0 16px 44px rgba(0, 0, 0, ${shadowAlpha}), 0 0 0 1px rgba(255, 159, 190, ${(shapeProgress * 0.35).toFixed(2)})`;
+      }
     }
     lastRectRef.current = { left, top, width, height };
     swipePreviewActiveRef.current = progress > 0;
@@ -406,12 +418,15 @@ export function PlayerViewport({
 
   const settlePreviewToOrigin = useCallback((node: HTMLDivElement) => {
     const currentTransform = node.style.transform;
+    const currentRadius = node.style.borderRadius || "16px";
     swipePreviewActiveRef.current = false;
     const clear = () => {
       if (swipePreviewActiveRef.current) return;
       node.style.transform = "";
       node.style.transformOrigin = "";
       node.style.borderRadius = "";
+      node.style.boxShadow = "";
+      node.style.borderColor = "";
       node.style.transition = "";
       node.style.willChange = "";
       node.style.zIndex = "";
@@ -421,14 +436,22 @@ export function PlayerViewport({
       clear();
       return;
     }
+    layoutAnimationRef.current?.cancel();
     const animation = node.animate(
       [
-        { transform: currentTransform, borderRadius: node.style.borderRadius || "14px" },
-        { transform: "translate3d(0, 0, 0) scale(1, 1)", borderRadius: "14px" },
+        { transform: currentTransform, borderRadius: currentRadius },
+        { transform: "translate3d(0, 0, 0) scale(1, 1)", borderRadius: "16px" },
       ],
-      { duration: 210, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
-    void animation.finished.then(clear).catch(clear);
+    layoutAnimationRef.current = animation;
+    void animation.finished.then(() => {
+      if (layoutAnimationRef.current === animation) layoutAnimationRef.current = null;
+      clear();
+    }).catch(() => {
+      if (layoutAnimationRef.current === animation) layoutAnimationRef.current = null;
+      clear();
+    });
   }, [clearSwipeContentProgress]);
 
   // Capture layout only on meaningful browser events instead of forcing a
@@ -491,16 +514,20 @@ export function PlayerViewport({
     const interactiveSwipeTransition = swipePreviewActiveRef.current &&
       (previous.isMiniPlayer !== isMiniPlayer || previous.isFullscreen !== isFullscreen);
     if (interactiveSwipeTransition) {
-      // The live gesture follows the finger with an inline transform. Clear it
-      // before measuring the destination; FLIP continues from the last visible
-      // gesture frame into the fixed mini-player slot without jumping.
       node.style.transform = "";
       node.style.transformOrigin = "";
       node.style.borderRadius = "";
+      node.style.boxShadow = "";
+      node.style.borderColor = "";
       node.style.transition = "";
       node.style.willChange = "";
       swipePreviewActiveRef.current = false;
       clearSwipeContentProgress(false);
+    }
+    // Always dock cleanly at the default bottom-right slot the next time the
+    // user minimizes, even if they dragged the mini-player elsewhere earlier.
+    if (previous.isMiniPlayer && !isMiniPlayer) {
+      updateMiniOffset({ x: 0, y: 0 });
     }
     const rect = node.getBoundingClientRect();
     const to: RectSnapshot = {
@@ -538,7 +565,7 @@ export function PlayerViewport({
         borderRadius: isMiniPlayer ? "14px" : "16px",
       },
     ], {
-      duration: 280,
+      duration: 240,
       easing: "cubic-bezier(0.22, 1, 0.36, 1)",
     });
     layoutAnimationRef.current = animation;
@@ -561,7 +588,7 @@ export function PlayerViewport({
       // Do not cancel here: a navigation can immediately trigger another
       // layout effect, which explicitly cancels the previous FLIP animation.
     };
-  }, [isMiniPlayer, isFullscreen, clearSwipeContentProgress]);
+  }, [isMiniPlayer, isFullscreen, clearSwipeContentProgress, updateMiniOffset]);
 
 
   const dispatchPlayerAction = useCallback((action: "expand-mini-player" | "minimize-player" | "close-mini-player") => {
@@ -732,14 +759,7 @@ export function PlayerViewport({
       document.body.appendChild(probe);
       const safeBottom = Number.parseFloat(getComputedStyle(probe).paddingBottom) || 0;
       probe.remove();
-      const targetWidth = Math.min(Math.max(190, viewportWidth * 0.58), Math.min(360, viewportWidth - 24));
-      const targetHeight = targetWidth * 9 / 16;
-      miniTarget = {
-        left: viewportWidth - targetWidth - 12,
-        top: viewportHeight - 88 - safeBottom - targetHeight,
-        width: targetWidth,
-        height: targetHeight,
-      };
+      miniTarget = computeMiniTargetRect(viewportWidth, viewportHeight, safeBottom);
     }
 
     let inlineTarget: RectSnapshot | null = null;
@@ -809,6 +829,7 @@ export function PlayerViewport({
       if (Math.abs(deltaY) >= Math.abs(deltaX) * 1.15) {
         session.axis = "vertical";
         session.direction = deltaY >= 0 ? "collapse" : "expand";
+        clearDocumentTextSelection();
       } else if (Math.abs(deltaX) >= Math.abs(deltaY) * 1.15) {
         session.axis = "horizontal";
       }
@@ -819,46 +840,43 @@ export function PlayerViewport({
     if (session.axis !== "vertical" || !session.direction || session.isMiniPlayer) return;
 
     const directionalDistance = session.direction === "collapse" ? deltaY : -deltaY;
-    const progress = Math.min(1, Math.max(0, directionalDistance / SWIPE_ANIMATION_DISTANCE));
     const travelDistance = Math.max(0, directionalDistance);
 
     if (session.direction === "collapse") {
       // Fullscreen collapses back to its saved inline position. An inline player
-      // follows the finger vertically while its size and horizontal position
-      // progressively converge on the mini-player dock. FLIP only finishes any
-      // remaining travel after the finger is released.
+      // maps progress across the real distance from origin.top to miniTarget.top
+      // so the video never finishes shrinking halfway down the screen.
       const target = session.isFullscreen
         ? session.inlineTarget
         : session.miniTarget;
       if (!target) return;
-      // On the inline down-swipe, the player shrinks and tracks diagonally
-      // toward the lower-right mini-player slot during the drag itself. Its
-      // vertical coordinate still follows the finger, rather than jumping to
-      // the dock only after the gesture ends.
       const maxVerticalTravel = session.isFullscreen
-        ? undefined
-        : Math.max(0, target.top - session.origin.top);
-      const verticalTravel = maxVerticalTravel == null
+        ? Math.max(1, target.top - session.origin.top || SWIPE_ANIMATION_DISTANCE)
+        : Math.max(1, target.top - session.origin.top);
+      const collapseProgress = Math.min(1, Math.max(0, travelDistance / maxVerticalTravel));
+      const verticalTravel = session.isFullscreen
         ? undefined
         : Math.min(travelDistance, maxVerticalTravel);
       applyPlayerPreview(
         session.origin,
         target,
-        progress,
+        collapseProgress,
         verticalTravel,
+        !session.isFullscreen,
       );
       applySwipeContentProgress(
-        progress,
+        collapseProgress,
         session.isFullscreen ? "restore" : "collapse",
         travelDistance,
         session.isFullscreen ? undefined : session.miniTarget ?? undefined,
         session.isFullscreen ? undefined : session.origin,
       );
-      session.previewing = progress > 0;
+      session.previewing = collapseProgress > 0;
       return;
     }
 
     if (session.direction === "expand" && session.fullscreenTarget) {
+      const progress = Math.min(1, Math.max(0, directionalDistance / SWIPE_ANIMATION_DISTANCE));
       const previewProgress = Math.min(1, travelDistance / SWIPE_THRESHOLD);
       applyPlayerPreview(session.origin, fullscreenSwipePreviewTarget(session.origin), previewProgress);
       applySwipeContentProgress(progress, "expand", travelDistance);
@@ -873,11 +891,14 @@ export function PlayerViewport({
     const finalDirectionalVelocity = session.direction === "collapse"
       ? session.velocityY
       : -session.velocityY;
+    const collapseTravel = !session.isFullscreen && session.direction === "collapse" && session.miniTarget
+      ? Math.max(1, session.miniTarget.top - session.origin.top)
+      : undefined;
     const canCommit = !session.isMiniPlayer &&
       session.axis === "vertical" &&
       session.direction !== null &&
       Math.abs(deltaX) <= SWIPE_MAX_X_DRIFT &&
-      shouldCommitVerticalSwipe(Math.max(0, finalDirectionalDistance), finalDirectionalVelocity);
+      shouldCommitVerticalSwipe(Math.max(0, finalDirectionalDistance), finalDirectionalVelocity, collapseTravel);
 
     if (!canCommit) {
       const node = rootRef.current;
@@ -886,7 +907,10 @@ export function PlayerViewport({
       return;
     }
 
-    const progress = Math.min(1, Math.max(0, finalDirectionalDistance / SWIPE_ANIMATION_DISTANCE));
+    clearDocumentTextSelection();
+    const progress = collapseTravel
+      ? Math.min(1, Math.max(0, finalDirectionalDistance / collapseTravel))
+      : Math.min(1, Math.max(0, finalDirectionalDistance / SWIPE_ANIMATION_DISTANCE));
 
     // Fullscreen down -> inline watch page. A second, distinct down gesture
     // from that inline state is what minimises the video for browsing.
@@ -900,23 +924,18 @@ export function PlayerViewport({
     }
 
     if (!session.isMiniPlayer && !session.isFullscreen && session.direction === "collapse" && session.miniTarget) {
-      // During the drag, player and adjacent page surfaces move down together,
-      // while the player also shrinks and travels toward the dock. Capture that
-      // visible rectangle so the post-release FLIP can finish without a jump.
       const inlineFollowTarget = session.miniTarget;
-      if (!inlineFollowTarget) {
-        clearSwipeContentProgress(true);
-        return;
-      }
+      const maxVerticalTravel = Math.max(1, inlineFollowTarget.top - session.origin.top);
       const verticalTravel = Math.min(
         Math.max(0, finalDirectionalDistance),
-        Math.max(0, inlineFollowTarget.top - session.origin.top),
+        maxVerticalTravel,
       );
       applyPlayerPreview(
         session.origin,
         inlineFollowTarget,
         progress,
         verticalTravel,
+        true,
       );
       applySwipeContentProgress(progress, "collapse", Math.max(0, finalDirectionalDistance), session.miniTarget, session.origin);
       const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
@@ -1219,13 +1238,17 @@ export function PlayerViewport({
 
   useEffect(() => {
     return () => {
+      if (restoreTimersRef.current.length > 0) {
+        restoreTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+        restoreTimersRef.current = [];
+      }
       if (isFullscreenRef.current) void exitNativePlayerFullscreen();
     };
   }, []);
 
   const viewportClasses = isFullscreen
-    ? "fixed inset-0 z-[10000] !m-0 !h-[100dvh] !min-h-0 !w-screen !max-h-none !max-w-none !aspect-auto !rounded-none !border-0 !shadow-none overflow-hidden isolate bg-black touch-pan-x"
-    : "relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl shadow-black/40 touch-pan-x";
+    ? "fixed inset-0 z-[10000] !m-0 !h-[100dvh] !min-h-0 !w-screen !max-h-none !max-w-none !aspect-auto !rounded-none !border-0 !shadow-none overflow-hidden isolate bg-black touch-pan-x select-none"
+    : "relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl shadow-black/40 touch-pan-x select-none";
 
   return (
     <div

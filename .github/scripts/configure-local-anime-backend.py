@@ -724,8 +724,12 @@ def install_player_swipe_observer(main_activity: Path) -> None:
         webView.setOnTouchListener(new View.OnTouchListener() {
             private float startX;
             private float startY;
+            private float lastMoveX;
+            private float lastMoveY;
             private long startAt;
+            private long lastMoveAt;
             private long lastDispatchAt;
+            private boolean hasPendingMove;
             private boolean trackingPlayerGesture;
             private boolean verticalGesture;
             private int gestureToken;
@@ -751,29 +755,59 @@ def install_player_swipe_observer(main_activity: Path) -> None:
                 webView.post(() -> webView.evaluateJavascript(script, null));
             }
 
+            private void clearTextSelection() {
+                webView.post(() -> webView.evaluateJavascript(
+                    "(function(){try{var s=window.getSelection&&window.getSelection();if(s&&s.rangeCount)s.removeAllRanges();}catch(e){}})();",
+                    null
+                ));
+            }
+
             @Override
             public boolean onTouch(View view, MotionEvent event) {
                 final float density = view.getResources().getDisplayMetrics().density;
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     startX = event.getX();
                     startY = event.getY();
+                    lastMoveX = startX;
+                    lastMoveY = startY;
                     startAt = event.getEventTime();
+                    lastMoveAt = startAt;
                     lastDispatchAt = startAt;
+                    hasPendingMove = false;
                     trackingPlayerGesture = false;
                     verticalGesture = false;
                     final int token = ++gestureToken;
                     final float cssX = startX / density;
                     final float cssY = startY / density;
-                    // The JS hit test lets native code observe only gestures that
-                    // start over the active player; ordinary page scrolling isn't
-                    // sent through evaluateJavascript on every move.
+                    // Only observe gestures that start over the active player viewport;
+                    // ignore buttons/controls and ordinary page scrolling.
                     webView.evaluateJavascript("(function(){var t=document.elementFromPoint("
-                        + cssX + "," + cssY + ");return !!(t&&t.tagName==='IFRAME'&&t.closest('[data-player-viewport=true]'));})()",
+                        + cssX + "," + cssY + ");if(!t)return false;"
+                        + "var vp=t.closest('[data-player-viewport=true]');if(!vp)return false;"
+                        + "if(vp.getAttribute('data-player-mini')==='true')return false;"
+                        + "if(t.closest('button,a,input,textarea,select,[role=button],.art-controls,.art-control'))return false;"
+                        + "return t.tagName==='IFRAME';})()",
                         value -> {
                             if (token == gestureToken && value != null && value.equals("true")) {
                                 trackingPlayerGesture = true;
-                                webView.post(() -> webView.evaluateJavascript(
-                                    makeEvent("start", startX, startY, density, 0L), null));
+                                final String startScript = makeEvent("start", startX, startY, density, 0L);
+                                webView.post(() -> webView.evaluateJavascript(startScript, null));
+                                if (hasPendingMove) {
+                                    hasPendingMove = false;
+                                    final float mx = lastMoveX;
+                                    final float my = lastMoveY;
+                                    final long mt = lastMoveAt;
+                                    final float dx = mx - startX;
+                                    final float dy = my - startY;
+                                    if (!verticalGesture
+                                            && Math.abs(dy) >= 8f * density
+                                            && Math.abs(dy) >= Math.abs(dx) * 1.15f) {
+                                        verticalGesture = true;
+                                        clearTextSelection();
+                                    }
+                                    final String moveScript = makeEvent("move", mx, my, density, Math.max(0L, mt - startAt));
+                                    webView.post(() -> webView.evaluateJavascript(moveScript, null));
+                                }
                             }
                         });
                     return false;
@@ -789,6 +823,7 @@ def install_player_swipe_observer(main_activity: Path) -> None:
                                 && Math.abs(dy) >= 8f * density
                                 && Math.abs(dy) >= Math.abs(dx) * 1.15f) {
                             verticalGesture = true;
+                            clearTextSelection();
                         }
                         if (event.getEventTime() - lastDispatchAt >= 16L) {
                             lastDispatchAt = event.getEventTime();
@@ -796,6 +831,10 @@ def install_player_swipe_observer(main_activity: Path) -> None:
                         }
                         return verticalGesture;
                     }
+                    lastMoveX = event.getX();
+                    lastMoveY = event.getY();
+                    lastMoveAt = event.getEventTime();
+                    hasPendingMove = true;
                     return false;
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
@@ -803,6 +842,7 @@ def install_player_swipe_observer(main_activity: Path) -> None:
                     if (trackingPlayerGesture) dispatch("end", event, density);
                     trackingPlayerGesture = false;
                     verticalGesture = false;
+                    hasPendingMove = false;
                     gestureToken++; // Invalidate a late ACTION_DOWN hit-test callback.
                     return consumeGesture;
                 }
@@ -811,6 +851,7 @@ def install_player_swipe_observer(main_activity: Path) -> None:
                     if (trackingPlayerGesture) dispatch("cancel", event, density);
                     trackingPlayerGesture = false;
                     verticalGesture = false;
+                    hasPendingMove = false;
                     gestureToken++;
                     return consumeGesture;
                 }
@@ -838,9 +879,10 @@ def install_player_swipe_observer(main_activity: Path) -> None:
 
 
 def install_system_bar_theme(main_activity: Path) -> None:
-    """Apply 7xAnime's dark theme to Android status/navigation system bars."""
+    """Apply 7xAnime's dark theme to Android status/navigation system bars and window surface."""
     text = main_activity.read_text(encoding="utf-8")
     text = add_import(text, "import android.graphics.Color;")
+    text = add_import(text, "import android.graphics.drawable.ColorDrawable;")
     text = add_import(text, "import android.os.Build;")
     text = add_import(text, "import android.view.View;")
 
@@ -853,9 +895,13 @@ def install_system_bar_theme(main_activity: Path) -> None:
         method = """
     private void applySevenXSystemBarTheme() {
         final int barColor = Color.parseColor("#0b0307");
+        getWindow().setBackgroundDrawable(new ColorDrawable(barColor));
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         getWindow().setStatusBarColor(barColor);
         getWindow().setNavigationBarColor(barColor);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(barColor);
+        }
         View decor = getWindow().getDecorView();
         int flags = decor.getSystemUiVisibility();
         // Keep the status and navigation icons light against the app's dark surface.
@@ -874,6 +920,16 @@ def install_system_bar_theme(main_activity: Path) -> None:
         if not on_create:
             fail("Could not find MainActivity.onCreate for system-bar theme wiring.")
         text = text[:on_create.end()] + "\n        applySevenXSystemBarTheme();" + text[on_create.end():]
+
+    if "LocalAnimeBackendPlugin.prewarm(" not in text:
+        on_create = re.search(r"super\.onCreate\s*\(\s*savedInstanceState\s*\)\s*;", text)
+        if not on_create:
+            fail("Could not find MainActivity.onCreate for local backend prewarm wiring.")
+        text = (
+            text[:on_create.end()]
+            + "\n        LocalAnimeBackendPlugin.prewarm(getApplicationContext());"
+            + text[on_create.end():]
+        )
 
     resume_match = re.search(r"void\s+onResume\s*\([^)]*\)\s*\{", text)
     if not resume_match:
