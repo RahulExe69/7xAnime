@@ -62,7 +62,6 @@ function AnimeResultCard({ anime }: { anime: IAnime }) {
         <div className="min-h-[82px] p-3">
           <h2 className="line-clamp-2 text-sm font-extrabold leading-5 tracking-[-0.01em] text-[#fff3f7]">{anime.name}</h2>
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[#a99baa]">
-            {score && <span className="inline-flex items-center gap-1 font-bold text-amber-300"><span>★</span>{score}</span>}
             {anime.type && <span>{anime.type}</span>}
             {episodes > 0 && <span>· {episodes} ep</span>}
           </div>
@@ -87,11 +86,11 @@ const SearchResults = () => {
     ? requestParams.collection
     : requestParams.sort || (requestParams.collection === "top-airing" ? "score" : undefined);
 
-  const { data: searchResults, isLoading } = useGetSearchAnimeResults(requestParams);
+  const { data: searchResults, isLoading, isError, refetch } = useGetSearchAnimeResults(requestParams);
   const availableOnly = searchParams.get("available") === "1";
   const { filteredItems: visibleAnimes, isChecking: isCheckingAvailability, unknownCount } = useAnimeAvailabilityFilter(searchResults?.animes, availableOnly);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const noSearchMatches = !isLoading && !isCheckingAvailability && !!searchResults && (
+  const noSearchMatches = !isLoading && !isError && !isCheckingAvailability && !!searchResults && (
     availableOnly ? visibleAnimes.length === 0 : searchResults.animes.length === 0
   );
 
@@ -247,7 +246,7 @@ const SearchResults = () => {
           </div>
           <div>
             <p className="mb-2 text-sm font-semibold">Genres</p>
-            <ToggleGroup type="multiple" className="flex flex-wrap justify-start gap-2" value={filters.genres?.split(",") || []}
+            <ToggleGroup type="multiple" className="flex flex-wrap justify-start gap-2" value={filters.genres ? filters.genres.split(",").filter(Boolean) : []}
               onValueChange={(value) => onChange("genres", value.filter(Boolean).join(","))}>
               {genres.map((genre) => (
                 <ToggleGroupItem value={genre.value} key={genre.value} size="sm"
@@ -280,6 +279,14 @@ const SearchResults = () => {
           {Array.from({ length: 10 }, (_, idx) => <div key={idx} className="aspect-[2/3] w-full animate-pulse rounded-2xl bg-white/[0.06]" />)}
         </div>
       )}
+      {!isLoading && isError && (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-[#ff3b72]/30 bg-[#16070d] px-5 py-12 text-center">
+          <SearchX className="mb-3 h-8 w-8 text-[#ff9fbe]" />
+          <h3 className="text-base font-semibold text-white">Failed to load anime</h3>
+          <p className="mt-1 max-w-sm text-sm text-[#a39ab6]">Something went wrong while fetching search results. Please try again.</p>
+          <button type="button" onClick={() => void refetch()} className="mt-4 rounded-xl bg-[#ff3b72] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#ed245c]">Retry</button>
+        </div>
+      )}
       {noSearchMatches && (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-white/[0.10] bg-[#16070d] px-5 py-12 text-center">
           <SearchX className="mb-3 h-8 w-8 text-[#ff9fbe]" />
@@ -292,7 +299,7 @@ const SearchResults = () => {
         {visibleAnimes.map((anime) => <AnimeResultCard key={anime.id} anime={anime} />)}
       </div>
       {availableOnly && !isCheckingAvailability && unknownCount > 0 && <p role="status" className="text-xs text-[#a39ab6]">{unknownCount} title(s) could not be verified and are not shown as available.</p>}
-      {searchResults && searchResults.totalPages && (
+      {searchResults && (searchResults.totalPages ?? 0) > 0 && (
         <Pagination totalPages={searchResults.totalPages} currentPage={params.page} handleNextPage={handleNextPage}
           handlePageChange={handlePageChange} handlePreviousPage={handlePreviousPage} />
       )}

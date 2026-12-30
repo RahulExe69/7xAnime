@@ -970,15 +970,19 @@ const VideoPlayerSection = ({ isWatchRoute }: { isWatchRoute: boolean }) => {
       if (isLocalBackendEnabled()) return;
       const animeName = anime?.anime?.info?.name || "Anime";
       const poster = anime?.anime?.info?.poster || "";
-      const bId = await createOrUpdateBookMark(
-        animeIdParam,
-        animeName,
-        poster,
-        "watching",
-        false,
-      );
-      if (isMounted) {
-        fallbackBookmarkIdRef.current = bId;
+      try {
+        const bId = await createOrUpdateBookMark(
+          animeIdParam,
+          animeName,
+          poster,
+          "watching",
+          false,
+        );
+        if (isMounted) {
+          fallbackBookmarkIdRef.current = bId;
+        }
+      } catch (error) {
+        console.error("Error initializing fallback bookmark:", error);
       }
     };
 

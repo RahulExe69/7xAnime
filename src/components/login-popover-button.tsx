@@ -28,19 +28,23 @@ function LoginPopoverButton() {
     confirm_password: "",
   });
   const [tabValue, setTabValue] = useState<"login" | "signup">("login");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const loginWithEmail = async () => {
+  const loginWithEmail = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (isSubmitting) return;
     try {
-      if (formData.username === "" || formData.password === "") {
+      if (formData.username.trim() === "" || formData.password === "") {
         toast.error("Please fill in all fields", {
           style: { background: "red" },
         });
         return;
       }
 
+      setIsSubmitting(true);
       await pb
         .collection("users")
-        .authWithPassword(formData.username, formData.password);
+        .authWithPassword(formData.username.trim(), formData.password);
 
       if (pb.authStore.isValid && pb.authStore.record) {
         toast.success("Login successful", { style: { background: "green" } });
@@ -61,14 +65,18 @@ function LoginPopoverButton() {
       toast.error("Invalid username or password", {
         style: { background: "red" },
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const signupWithEmail = async () => {
+  const signupWithEmail = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (isSubmitting) return;
     if (
-      formData.username === "" ||
+      formData.username.trim() === "" ||
       formData.password === "" ||
-      formData.email === "" ||
+      formData.email.trim() === "" ||
       formData.confirm_password === ""
     ) {
       toast.error("Please fill in all fields", {
@@ -77,10 +85,18 @@ function LoginPopoverButton() {
       return;
     }
 
+    if (formData.password !== formData.confirm_password) {
+      toast.error("Passwords do not match", {
+        style: { background: "red" },
+      });
+      return;
+    }
+
     try {
+      setIsSubmitting(true);
       const user = await pb.collection("users").create({
-        username: formData.username,
-        email: formData.email,
+        username: formData.username.trim(),
+        email: formData.email.trim(),
         password: formData.password,
         passwordConfirm: formData.confirm_password,
       });
@@ -104,6 +120,8 @@ function LoginPopoverButton() {
           style: { background: "red" },
         });
       }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -117,7 +135,9 @@ function LoginPopoverButton() {
   };
 
   const loginWithGoogle = async () => {
+    if (isSubmitting) return;
     try {
+      setIsSubmitting(true);
       const result = await pb.collection("users").authWithOAuth2({
         provider: "google",
       });
@@ -152,11 +172,17 @@ function LoginPopoverButton() {
         });
         clearForm();
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Google sign-in error:", error);
-      toast.error("Google sign-in is not configured on the PocketBase server yet.", {
-        style: { background: "red" },
-      });
+      const status = error?.status;
+      toast.error(
+        status === 400 || status === 404
+          ? "Google sign-in is not configured on the PocketBase server yet."
+          : error?.message || "Google sign-in was cancelled or failed.",
+        { style: { background: "red" } },
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -215,115 +241,129 @@ function LoginPopoverButton() {
               Signup
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="login" className="flex flex-col gap-2">
-            <div className="mt-2">
-              <p className="text-gray-300 text-xs">Email or Username:</p>
-              <Input
-                required
-                onChange={(e) =>
-                  setFormData({ ...formData, username: e.target.value })
-                }
-                type="text"
-                value={formData.username}
-                placeholder="Enter your email/username"
-              />
-            </div>
-            <div>
-              <p className="text-gray-300 text-xs">Password:</p>
-              <Input
-                required
-                type="password"
-                value={formData.password}
-                onChange={(e) =>
-                  setFormData({ ...formData, password: e.target.value })
-                }
-                placeholder="Enter your password"
-              />
-            </div>
-            <Button
-              variant="default"
-              className="w-full text-xs"
-              size="sm"
-              type="submit"
-              onClick={loginWithEmail}
-            >
-              Login
-            </Button>
-            <hr className="text-white text-xs text-center" />
-            <Button
-              variant="default"
-              className="w-full bg-white text-xs text-black hover:bg-gray-100"
-              size="sm"
-              onClick={loginWithGoogle}
-            >
-              <GoogleIcon className="mr-2 h-4 w-4" />
-              Login with Google
-            </Button>
+          <TabsContent value="login">
+            <form onSubmit={loginWithEmail} className="flex flex-col gap-2">
+              <div className="mt-2">
+                <p className="text-gray-300 text-xs">Email or Username:</p>
+                <Input
+                  required
+                  onChange={(e) =>
+                    setFormData({ ...formData, username: e.target.value })
+                  }
+                  type="text"
+                  value={formData.username}
+                  placeholder="Enter your email/username"
+                />
+              </div>
+              <div>
+                <p className="text-gray-300 text-xs">Password:</p>
+                <Input
+                  required
+                  type="password"
+                  value={formData.password}
+                  onChange={(e) =>
+                    setFormData({ ...formData, password: e.target.value })
+                  }
+                  placeholder="Enter your password"
+                />
+              </div>
+              <Button
+                variant="default"
+                className="w-full text-xs"
+                size="sm"
+                type="submit"
+                loading={isSubmitting}
+                disabled={isSubmitting}
+              >
+                Login
+              </Button>
+              <hr className="text-white text-xs text-center" />
+              <Button
+                variant="default"
+                className="w-full bg-white text-xs text-black hover:bg-gray-100"
+                size="sm"
+                type="button"
+                disabled={isSubmitting}
+                onClick={loginWithGoogle}
+              >
+                <GoogleIcon className="mr-2 h-4 w-4" />
+                Login with Google
+              </Button>
+            </form>
           </TabsContent>
-          <TabsContent value="signup" className="flex flex-col gap-2">
-            <div>
-              <p className="text-gray-300 text-xs">Username:</p>
-              <Input
-                required
-                onChange={(e) =>
-                  setFormData({ ...formData, username: e.target.value })
-                }
-                type="text"
-                placeholder="Enter your username"
-              />
-            </div>
-            <div>
-              <p className="text-gray-300 text-xs">Email:</p>
-              <Input
-                required
-                onChange={(e) =>
-                  setFormData({ ...formData, email: e.target.value })
-                }
-                type="email"
-                placeholder="Enter your email"
-              />
-            </div>
-            <div>
-              <p className="text-gray-300 text-xs">Password:</p>
-              <Input
-                required
-                onChange={(e) =>
-                  setFormData({ ...formData, password: e.target.value })
-                }
-                type="password"
-                placeholder="Enter your password"
-              />
-            </div>
-            <div>
-              <p className="text-gray-300 text-xs">Confirm Password:</p>
-              <Input
-                required
-                onChange={(e) =>
-                  setFormData({ ...formData, confirm_password: e.target.value })
-                }
-                type="password"
-                placeholder="Enter your password again"
-              />
-            </div>
-            <Button
-              variant="default"
-              className="w-full text-xs"
-              size="sm"
-              type="submit"
-              onClick={signupWithEmail}
-            >
-              Signup
-            </Button>
-            <hr className="text-white text-xs text-center" />
-            <Button
-              variant="default"
-              className="w-full bg-white text-xs text-black hover:bg-gray-100"
-              size="sm"
-              onClick={loginWithGoogle}
-            >
-              <GoogleIcon className="mr-2 h-4 w-4" />
-              Continue with Google
-            </Button>
+          <TabsContent value="signup">
+            <form onSubmit={signupWithEmail} className="flex flex-col gap-2">
+              <div>
+                <p className="text-gray-300 text-xs">Username:</p>
+                <Input
+                  required
+                  value={formData.username}
+                  onChange={(e) =>
+                    setFormData({ ...formData, username: e.target.value })
+                  }
+                  type="text"
+                  placeholder="Enter your username"
+                />
+              </div>
+              <div>
+                <p className="text-gray-300 text-xs">Email:</p>
+                <Input
+                  required
+                  value={formData.email}
+                  onChange={(e) =>
+                    setFormData({ ...formData, email: e.target.value })
+                  }
+                  type="email"
+                  placeholder="Enter your email"
+                />
+              </div>
+              <div>
+                <p className="text-gray-300 text-xs">Password:</p>
+                <Input
+                  required
+                  value={formData.password}
+                  onChange={(e) =>
+                    setFormData({ ...formData, password: e.target.value })
+                  }
+                  type="password"
+                  placeholder="Enter your password"
+                />
+              </div>
+              <div>
+                <p className="text-gray-300 text-xs">Confirm Password:</p>
+                <Input
+                  required
+                  value={formData.confirm_password}
+                  onChange={(e) =>
+                    setFormData({ ...formData, confirm_password: e.target.value })
+                  }
+                  type="password"
+                  placeholder="Enter your password again"
+                />
+              </div>
+              <Button
+                variant="default"
+                className="w-full text-xs"
+                size="sm"
+                type="submit"
+                loading={isSubmitting}
+                disabled={isSubmitting}
+              >
+                Signup
+              </Button>
+              <hr className="text-white text-xs text-center" />
+              <Button
+                variant="default"
+                className="w-full bg-white text-xs text-black hover:bg-gray-100"
+                size="sm"
+                type="button"
+                disabled={isSubmitting}
+                onClick={loginWithGoogle}
+              >
+                <GoogleIcon className="mr-2 h-4 w-4" />
+                Continue with Google
+              </Button>
+            </form>
           </TabsContent>
         </Tabs>
       </PopoverContent>

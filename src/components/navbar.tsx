@@ -49,11 +49,14 @@ export default function NavBar() {
           collectionName: user.record.collectionName, autoSkip: user.record.autoSkip,
           created: user.record.created,
         });
-      } catch (error) {
+      } catch (error: any) {
         console.warn("Auth refresh error:", error);
-        localStorage.removeItem("pocketbase_auth");
-        auth.clearAuth();
-        toast.error("Login session expired.");
+        const status = error?.status;
+        if (status === 401 || status === 403) {
+          localStorage.removeItem("pocketbase_auth");
+          auth.clearAuth();
+          toast.error("Login session expired.");
+        }
       }
     };
     void refreshAuth();

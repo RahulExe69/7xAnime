@@ -25,7 +25,7 @@ const WatchTrailer = ({ videoHref }: { videoHref: string }) => {
   return (
     <>
       <Button
-        className="absolute md:flex hidden md:bottom-10 md:right-10 bottom-4 right-4 m-auto z-10"
+        className="absolute flex md:bottom-10 md:right-10 bottom-4 right-4 m-auto z-10"
         LeftIcon={CirclePlay}
         onClick={() => setIsVideoOpen((prev) => !prev)}
       >
@@ -48,6 +48,8 @@ const WatchTrailer = ({ videoHref }: { videoHref: string }) => {
               className="relative w-full max-w-4xl aspect-video mx-4 md:mx-0"
             >
               <motion.button
+                type="button"
+                aria-label="Close trailer"
                 onClick={() => setIsVideoOpen(false)}
                 className="absolute -top-12 right-0 text-white text-xl bg-neutral-900/80 ring-1 backdrop-blur-md rounded-full p-2 hover:bg-neutral-800"
               >
@@ -55,6 +57,7 @@ const WatchTrailer = ({ videoHref }: { videoHref: string }) => {
               </motion.button>
               <div className="size-full border-2 border-white/20 rounded-2xl overflow-hidden isolate z-[1] relative shadow-2xl">
                 <iframe
+                  title="Anime trailer"
                   src={embedUrl}
                   className="size-full rounded-2xl"
                   allowFullScreen

@@ -1,12 +1,12 @@
 "use client";
 
-import React, { Suspense, useRef } from "react";
+import React, { Suspense, useEffect, useRef } from "react";
 import Container from "@/components/container";
 import Avatar from "@/components/common/avatar";
 import { useAuthStore } from "@/store/auth-store";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { pb } from "@/lib/pocketbase";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import AnimeLists from "./components/anime-lists";
 import ActivityProgression from "./components/activity-progression";
@@ -14,6 +14,7 @@ import Loading from "@/app/loading";
 import AnilistImport from "./components/anilist-import";
 import { useQuery } from "react-query";
 import { Camera, UserX } from "lucide-react";
+import { ROUTES } from "@/constants/routes";
 
 export type TargetProfileUser = {
   id: string;
@@ -25,11 +26,18 @@ export type TargetProfileUser = {
 };
 
 function ProfilePageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const username = searchParams.get("username") || "";
 
   const { auth, setAuth } = useAuthStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!username && auth?.username) {
+      router.replace(ROUTES.profile(auth.username));
+    }
+  }, [username, auth?.username, router]);
 
   // Fetch target user profile by username
   const {
@@ -41,7 +49,7 @@ function ProfilePageContent() {
     queryFn: async (): Promise<TargetProfileUser> => {
       const record = await pb
         .collection("users")
-        .getFirstListItem(`username = "${username}"`, {
+        .getFirstListItem(pb.filter("username = {:username}", { username }), {
           requestKey: null,
         });
 
@@ -86,8 +94,20 @@ function ProfilePageContent() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading || (!username && !!auth?.username)) {
     return <Loading />;
+  }
+
+  if (!username) {
+    return (
+      <Container className="min-h-[70vh] mt-24 flex flex-col items-center justify-center text-center">
+        <UserX className="h-16 w-16 text-slate-600 mb-4" />
+        <h2 className="text-2xl font-bold text-white mb-2">No Profile Selected</h2>
+        <p className="text-sm text-gray-400 mb-6">
+          Sign in from the top bar to view your profile, or open a profile link with a username.
+        </p>
+      </Container>
+    );
   }
 
   if (isError || !targetUser) {

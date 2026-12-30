@@ -26,6 +26,8 @@ const CommentsSection = ({ animeId, animeTitle, episodeNumber }: Props) => {
   const {
     data,
     isLoading,
+    isError,
+    refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -80,9 +82,11 @@ const CommentsSection = ({ animeId, animeTitle, episodeNumber }: Props) => {
   return (
     <div className="flex flex-col gap-4 w-full py-6 bg-[#0f172a]/30 p-5 rounded-2xl border border-slate-800">
       {/* Collapsible Accordion Header */}
-      <div
+      <button
+        type="button"
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center justify-between cursor-pointer select-none border-b border-slate-800/80 pb-3 group"
+        className="flex w-full items-center justify-between cursor-pointer select-none border-b border-slate-800/80 pb-3 text-left group"
       >
         <div className="flex items-center gap-3">
           <MessageSquare className="h-5 w-5 text-[#e9376b]" />
@@ -94,14 +98,13 @@ const CommentsSection = ({ animeId, animeTitle, episodeNumber }: Props) => {
           </span>
         </div>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 w-8 p-0 text-gray-400 group-hover:text-white hover:bg-slate-800 rounded-lg transition"
+        <span
+          aria-hidden="true"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition group-hover:bg-slate-800 group-hover:text-white"
         >
           {isOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-        </Button>
-      </div>
+        </span>
+      </button>
 
       {/* Collapsible Content */}
       {isOpen && (
@@ -155,13 +158,28 @@ const CommentsSection = ({ animeId, animeTitle, episodeNumber }: Props) => {
                 <div key={idx} className="h-20 w-full animate-pulse bg-slate-800/80 rounded-xl"></div>
               ))}
             </div>
+          ) : isError ? (
+            <div className="flex flex-col items-center justify-center gap-2 p-8 bg-[#0f172a]/40 rounded-xl border border-rose-500/30 text-center">
+              <p className="text-sm font-medium text-rose-200">Could not load comments.</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void refetch()}
+                className="mt-1 border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-gray-200 text-xs font-bold px-4 h-8 rounded-lg"
+              >
+                Retry
+              </Button>
+            </div>
           ) : comments.length > 0 ? (
             <div className="flex flex-col gap-4">
               {comments.map((comment) => {
                 const isSpoiler = comment.spoil;
                 const isRevealed = revealedSpoilers[comment.id];
                 const user = comment.expand?.user;
-                const createdDate = comment.created ? new Date(comment.created) : new Date();
+                const parsedDate = comment.created ? new Date(comment.created) : null;
+                const timeAgo = parsedDate && !Number.isNaN(parsedDate.getTime())
+                  ? formatDistanceToNow(parsedDate, { addSuffix: true })
+                  : "";
 
                 return (
                   <div
@@ -188,9 +206,11 @@ const CommentsSection = ({ animeId, animeTitle, episodeNumber }: Props) => {
                         <span className="text-sm font-bold text-white">
                           {user?.username || "Anonymous"}
                         </span>
-                        <span className="text-[11px] text-gray-500">
-                          {formatDistanceToNow(createdDate, { addSuffix: true })}
-                        </span>
+                        {timeAgo && (
+                          <span className="text-[11px] text-gray-500">
+                            {timeAgo}
+                          </span>
+                        )}
                       </div>
 
                       {/* Comment Content or Spoiler Warning */}

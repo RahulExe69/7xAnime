@@ -58,11 +58,11 @@ function AnilistImport() {
       case "COMPLETED":
         return "completed";
       case "PAUSED":
-        return "on_hold";
+        return "on hold";
       case "DROPPED":
         return "dropped";
       case "PLANNING":
-        return "plan_to_watch";
+        return "plan to watch";
       default:
         return "watching";
     }
@@ -79,6 +79,7 @@ function AnilistImport() {
 
     try {
       let importedCount = 0;
+      let failedCount = 0;
 
       for (const list of animes) {
         const pbStatus = mapAnilistStatusToPocketbase(list.status || list.name);
@@ -99,20 +100,36 @@ function AnilistImport() {
             media.bannerImage ||
             "";
 
-          await bookmark.createOrUpdateBookMark(
-            animeId,
-            animeTitle,
-            thumbnail,
-            pbStatus,
-            false,
-          );
-          importedCount++;
+          try {
+            const savedId = await bookmark.createOrUpdateBookMark(
+              animeId,
+              animeTitle,
+              thumbnail,
+              pbStatus,
+              false,
+            );
+            if (savedId) importedCount++;
+            else failedCount++;
+          } catch {
+            failedCount++;
+          }
         }
       }
 
-      toast.success(`Successfully imported ${importedCount} anime from AniList!`, {
-        style: { background: "green" },
-      });
+      if (failedCount > 0 && importedCount > 0) {
+        toast.warning(
+          `Imported ${importedCount} anime from AniList (${failedCount} failed).`,
+          { style: { background: "orange" } },
+        );
+      } else if (failedCount > 0) {
+        toast.error("Failed to import AniList anime", {
+          style: { background: "red" },
+        });
+      } else {
+        toast.success(`Successfully imported ${importedCount} anime from AniList!`, {
+          style: { background: "green" },
+        });
+      }
       setOpen(false);
       reset();
     } catch (error) {

@@ -239,7 +239,7 @@ export async function GET(request: NextRequest) {
     if (isM3u8Candidate) {
       const manifestText = await response.text();
 
-      if (manifestText.includes("#EXTM3U") || isM3u8Candidate) {
+      if (manifestText.trimStart().startsWith("#EXTM3U")) {
 
         // Rewrite relative and absolute URL lines in m3u8 playlist to route back through this proxy
         const rewrittenManifest = manifestText
@@ -249,7 +249,12 @@ export async function GET(request: NextRequest) {
             if (!trimmed || trimmed.startsWith("#")) {
               if (trimmed.startsWith("#EXT-X-KEY:") || trimmed.startsWith("#EXT-X-MAP:")) {
                 return trimmed.replace(/URI="([^"]+)"/g, (match, uriStr) => {
-                  const absoluteUri = new URL(uriStr, finalUrl).toString();
+                  let absoluteUri: string;
+                  try {
+                    absoluteUri = new URL(uriStr, finalUrl).toString();
+                  } catch {
+                    return match;
+                  }
                   if (!/^https?:/i.test(absoluteUri)) return match;
                   const proxyUri = `/api/proxy?url=${encodeURIComponent(absoluteUri)}${
                     referer ? `&referer=${encodeURIComponent(referer)}` : ""

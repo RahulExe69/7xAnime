@@ -25,15 +25,20 @@ export const useGetComments = ({
     queryKey: [GET_COMMENTS_KEY, { animeId, episodeNumber, page, perPage }],
     queryFn: async () => {
       const filters = [];
-      if (animeId) filters.push(`animeId = "${animeId}"`);
+      const filterParams: Record<string, string | number> = {};
+      if (animeId) {
+        filters.push("animeId = {:animeId}");
+        filterParams.animeId = animeId;
+      }
       if (episodeNumber !== undefined && episodeNumber !== null) {
-        filters.push(`episodeNumber = ${episodeNumber}`);
+        filters.push("episodeNumber = {:episodeNumber}");
+        filterParams.episodeNumber = episodeNumber;
       }
 
       const res = await pb
         .collection<IComment>("comments")
         .getList(page, perPage, {
-          filter: filters.join(" && "),
+          filter: filters.length > 0 ? pb.filter(filters.join(" && "), filterParams) : "",
           expand: "user",
           sort: "-created",
           requestKey: null,
@@ -64,12 +69,19 @@ export const useGetInfiniteComments = ({
     queryKey: [GET_COMMENTS_KEY, { animeId, episodeNumber, perPage }],
     queryFn: async ({ pageParam = 1 }) => {
       const filters = [];
-      if (animeId) filters.push(`animeId = "${animeId}"`);
+      const filterParams: Record<string, string | number> = {};
+      if (animeId) {
+        filters.push("animeId = {:animeId}");
+        filterParams.animeId = animeId;
+      }
       if (episodeNumber !== undefined && episodeNumber !== null && episodeNumber > 0) {
-        filters.push(`episodeNumber = ${episodeNumber}`);
+        filters.push("episodeNumber = {:episodeNumber}");
+        filterParams.episodeNumber = episodeNumber;
       }
 
-      const filterString = filters.join(" && ");
+      const filterString = filters.length > 0
+        ? pb.filter(filters.join(" && "), filterParams)
+        : "";
 
       try {
         const res = await pb
@@ -89,30 +101,20 @@ export const useGetInfiniteComments = ({
         };
       } catch (err) {
         console.warn("Retrying comments query without expand:", err);
-        try {
-          const res = await pb
-            .collection<IComment>("comments")
-            .getList(pageParam, perPage, {
-              filter: filterString,
-              sort: "-created",
-              requestKey: null,
-            });
+        const res = await pb
+          .collection<IComment>("comments")
+          .getList(pageParam, perPage, {
+            filter: filterString,
+            sort: "-created",
+            requestKey: null,
+          });
 
-          return {
-            comments: res.items,
-            totalItems: res.totalItems,
-            totalPages: res.totalPages,
-            page: pageParam,
-          };
-        } catch (innerErr) {
-          console.error("Failed to fetch comments:", innerErr);
-          return {
-            comments: [],
-            totalItems: 0,
-            totalPages: 1,
-            page: pageParam,
-          };
-        }
+        return {
+          comments: res.items,
+          totalItems: res.totalItems,
+          totalPages: res.totalPages,
+          page: pageParam,
+        };
       }
     },
     getNextPageParam: (lastPage) => {
@@ -122,8 +124,8 @@ export const useGetInfiniteComments = ({
       return undefined;
     },
     enabled: !isLocalBackendEnabled() && !!animeId,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    staleTime: 1000 * 60 * 2,
+    refetchOnWindowFocus: false,
   });
 };
 
@@ -131,24 +133,19 @@ export const useGetRecentComments = (limit: number = 10) => {
   return useQuery({
     queryKey: [GET_RECENT_COMMENTS_KEY, limit],
     queryFn: async () => {
-      try {
-        const res = await pb
-          .collection<IComment>("comments")
-          .getList(1, limit, {
-            expand: "user",
-            sort: "-created",
-            requestKey: null,
-          });
+      const res = await pb
+        .collection<IComment>("comments")
+        .getList(1, limit, {
+          expand: "user",
+          sort: "-created",
+          requestKey: null,
+        });
 
-        return res.items;
-      } catch (err) {
-        console.error("Failed to fetch recent comments:", err);
-        return [];
-      }
+      return res.items;
     },
     enabled: !isLocalBackendEnabled(),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    staleTime: 1000 * 60 * 2,
+    refetchOnWindowFocus: false,
   });
 };
 

@@ -5,7 +5,7 @@ import { MediaFull } from "@/types/miruro-api";
 import { useQuery } from "react-query";
 
 const getAnimeDetails = async (animeId: string): Promise<IAnimeDetails> => {
-  const res = await api.get<MediaFull>(`/info/${animeId}`);
+  const res = await api.get<MediaFull>(`/info/${encodeURIComponent(animeId)}`);
   const media = res.data;
 
   const title = media.title?.english || media.title?.romaji || media.title?.native || "Untitled";
