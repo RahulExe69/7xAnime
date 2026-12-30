@@ -51,20 +51,26 @@ function useBookMarks({
   const targetUserId = userId || auth?.id;
 
   const filterParts = [];
+  const filterParams: Record<string, string> = {};
 
   if (targetUserId) {
-    filterParts.push(`user='${targetUserId}'`);
+    filterParts.push("user = {:user}");
+    filterParams.user = targetUserId;
   }
 
   if (animeID) {
-    filterParts.push(`animeId='${animeID}'`);
+    filterParts.push("animeId = {:animeId}");
+    filterParams.animeId = animeID;
   }
 
   if (status) {
-    filterParts.push(`status='${status}'`);
+    filterParts.push("status = {:status}");
+    filterParams.status = status;
   }
 
-  const filters = filterParts.join(" && ");
+  const filters = filterParts.length > 0
+    ? pb.filter(filterParts.join(" && "), filterParams)
+    : "";
 
   const { data, isLoading } = useQuery({
     queryKey: [GET_BOOKMARKS_KEY, { animeID, status, page, per_page, userId: targetUserId }],
@@ -103,7 +109,10 @@ function useBookMarks({
     }
     try {
       const res = await pb.collection<Bookmark>("bookmarks").getList(1, 1, {
-        filter: `animeId='${animeID}'`,
+        filter: pb.filter("user = {:user} && animeId = {:animeId}", {
+          user: auth.id,
+          animeId: animeID,
+        }),
         requestKey: null,
       });
 
@@ -154,8 +163,8 @@ function useBookMarks({
       queryClient.invalidateQueries(GET_BOOKMARKS_KEY);
       return bookmarkId;
     } catch (error) {
-      console.log(error);
-      return null;
+      console.error("Bookmark save failed:", error);
+      throw error;
     }
   };
 

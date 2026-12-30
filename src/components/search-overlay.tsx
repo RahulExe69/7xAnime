@@ -17,7 +17,7 @@ export default function SearchOverlay({ open, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const debouncedValue = useDebounce(value, 280);
   const router = useRouter();
-  const { data: results, isLoading } = useSearchAnime(debouncedValue.trim());
+  const { data: results, isLoading, isError, refetch } = useSearchAnime(debouncedValue.trim());
   const [availableOnly, setAvailableOnly] = useState(false);
   const availability = useAnimeAvailabilityFilter(results, open && availableOnly);
   const visibleResults = availableOnly ? availability.filteredItems : (results || []);
@@ -81,20 +81,27 @@ export default function SearchOverlay({ open, onClose }: Props) {
               </div>
             </div>
             {isLoading || (availableOnly && availability.isChecking) ? (
-              <div className="space-y-2">{[0,1,2,3,4].map((key) => <div key={key} className="flex animate-pulse gap-3 rounded-xl bg-[#efedf7] p-2.5 dark:bg-[#1d1a28]"><div className="h-16 w-12 rounded-lg bg-[#e1deee] dark:bg-[#401020]" /><div className="flex-1 space-y-2 pt-2"><div className="h-3 w-4/5 rounded bg-[#e1deee] dark:bg-[#401020]" /><div className="h-3 w-2/5 rounded bg-[#e1deee] dark:bg-[#401020]" /></div></div>)}</div>
+              <div className="space-y-2">{[0,1,2,3,4].map((key) => <div key={key} className="flex animate-pulse gap-3 rounded-xl bg-[#1d1a28] p-2.5"><div className="h-16 w-12 rounded-lg bg-[#401020]" /><div className="flex-1 space-y-2 pt-2"><div className="h-3 w-4/5 rounded bg-[#401020]" /><div className="h-3 w-2/5 rounded bg-[#401020]" /></div></div>)}</div>
+            ) : isError ? (
+              <div className="rounded-2xl border border-[#ff3b72]/30 bg-[#19070d] px-4 py-10 text-center">
+                <Search className="mx-auto mb-3 h-7 w-7 text-[#ff9fbe]" />
+                <p className="font-semibold text-white">Search failed</p>
+                <p className="mt-1 text-sm text-[#a49eb8]">Could not reach the anime catalogue. Please try again.</p>
+                <button type="button" onClick={() => void refetch()} className="mt-4 rounded-xl bg-[#ff3b72] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#ed245c]">Retry</button>
+              </div>
             ) : visibleResults.length ? (
               <div className="space-y-1.5">{visibleResults.slice(0, 10).map((anime) => (
-                <div key={anime.id} className="flex items-center gap-2 rounded-xl p-2.5 transition hover:bg-[#eeebf7] dark:hover:bg-white/[0.06]">
+                <div key={anime.id} className="flex items-center gap-2 rounded-xl p-2.5 transition hover:bg-white/[0.06]">
                   <Link href={ROUTES.watchAnime(anime.id)} onClick={onClose} aria-label={`Watch ${anime.name || anime.jname}`} className="flex min-w-0 flex-1 items-center gap-3">
                   <div className="relative h-[70px] w-[50px] shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-[#351021] via-[#1b0a17] to-[#100b18]">{anime.poster ? <Image src={anime.poster} alt={anime.name} fill sizes="50px" className="object-cover" /> : null}</div>
-                  <div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-bold text-[#28243f] dark:text-white">{anime.name || anime.jname}</p><p className="mt-1 text-xs text-[#7f7996] dark:text-[#d6abbc]">{anime.moreInfo?.filter(Boolean).join(" · ") || anime.type || "Anime"}</p></div>
+                  <div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-bold text-white">{anime.name || anime.jname}</p><p className="mt-1 text-xs text-[#d6abbc]">{anime.moreInfo?.filter(Boolean).join(" · ") || anime.type || "Anime"}</p></div>
                   <span className="px-1 text-xs font-semibold text-[#8b83a3]">▶</span>
                   </Link>
-                  <Link href={ROUTES.animeDetails(anime.id)} onClick={onClose} title={`Details for ${anime.name || anime.jname}`} aria-label={`Details for ${anime.name || anime.jname}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#4b1727] text-[#77718f] hover:bg-[#ded8f5] dark:border-[#38344a] dark:text-[#bdb6d2] dark:hover:bg-white/10"><Info className="h-4 w-4" aria-hidden="true" /></Link>
+                  <Link href={ROUTES.animeDetails(anime.id)} onClick={onClose} title={`Details for ${anime.name || anime.jname}`} aria-label={`Details for ${anime.name || anime.jname}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#38344a] text-[#bdb6d2] hover:bg-white/10"><Info className="h-4 w-4" aria-hidden="true" /></Link>
                 </div>
               ))}</div>
             ) : (
-              <div className="rounded-2xl border border-[#40101f] bg-white px-4 py-10 text-center dark:border-[#2c2939] dark:bg-[#19070d]"><Search className="mx-auto mb-3 h-7 w-7 text-[#8e86a8]" /><p className="font-semibold">No matches found</p><p className="mt-1 text-sm text-[#8a849e] dark:text-[#a49eb8]">{availableOnly && (results?.length || 0) > 0 ? (availability.unknownCount > 0 ? `${availability.unknownCount} title(s) could not be verified because providers did not respond. Try again later or turn off this filter.` : "No checked titles have provider episode listings for this query.") : "Try a shorter title or an alternate name."}</p></div>
+              <div className="rounded-2xl border border-[#2c2939] bg-[#19070d] px-4 py-10 text-center"><Search className="mx-auto mb-3 h-7 w-7 text-[#8e86a8]" /><p className="font-semibold">No matches found</p><p className="mt-1 text-sm text-[#a49eb8]">{availableOnly && (results?.length || 0) > 0 ? (availability.unknownCount > 0 ? `${availability.unknownCount} title(s) could not be verified because providers did not respond. Try again later or turn off this filter.` : "No checked titles have provider episode listings for this query.") : "Try a shorter title or an alternate name."}</p></div>
             )}
             {availableOnly && !availability.isChecking && visibleResults.length > 0 && availability.unknownCount > 0 && <p role="status" className="mt-3 text-xs text-[#a39ab6]">{availability.unknownCount} additional title(s) could not be verified and are not shown as available.</p>}
             <button onClick={() => submitSearch()} className="mt-4 w-full rounded-xl bg-[#ff3b72] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#ed245c]">Show all results for “{query}”</button>

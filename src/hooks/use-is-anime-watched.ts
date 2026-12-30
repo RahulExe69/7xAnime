@@ -22,22 +22,32 @@ export const useHasAnimeWatched = (
       return;
     }
 
-    const watchedDetails: Array<IWatchedAnime> =
-      JSON.parse(localStorage.getItem("watched") as string) || [];
-
-    if (!Array.isArray(watchedDetails)) {
+    let watchedDetails: Array<IWatchedAnime> = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem("watched") ?? "[]");
+      if (Array.isArray(parsed)) {
+        watchedDetails = parsed;
+      } else {
+        localStorage.removeItem("watched");
+        setHasWatchedAnime(false);
+        setHasWatchedEpisode(false);
+        return;
+      }
+    } catch {
       localStorage.removeItem("watched");
+      setHasWatchedAnime(false);
+      setHasWatchedEpisode(false);
       return;
     }
 
     const anime = watchedDetails.find(
-      (watchedAnime) => watchedAnime.anime.id === animeId,
+      (watchedAnime) => watchedAnime?.anime?.id === animeId,
     );
 
     if (anime) {
       setHasWatchedAnime(true); // Anime has been watched
       if (episodeId) {
-        const episodeWatched = anime.episodes.includes(episodeId);
+        const episodeWatched = Array.isArray(anime.episodes) && anime.episodes.includes(episodeId);
         setHasWatchedEpisode(episodeWatched); // Set to true if the episode is watched
       }
     } else {
@@ -53,6 +63,7 @@ export const useHasAnimeWatched = (
       );
       return { hasWatchedAnime: true, hasWatchedEpisode: episodeWatched };
     }
+    return { hasWatchedAnime: true, hasWatchedEpisode };
   }
 
   return { hasWatchedAnime, hasWatchedEpisode };

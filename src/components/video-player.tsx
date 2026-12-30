@@ -246,13 +246,18 @@ function VideoPlayer({
     let isMounted = true; // Track mount status for async operations
 
     const fetchBookmarkAndWatchedId = async () => {
-      const id = await createOrUpdateBookMark(
-        animeInfo.id,
-        animeInfo.title,
-        animeInfo.image,
-        "watching",
-        false,
-      );
+      let id: string | null = null;
+      try {
+        id = await createOrUpdateBookMark(
+          animeInfo.id,
+          animeInfo.title,
+          animeInfo.image,
+          "watching",
+          false,
+        );
+      } catch (error) {
+        console.error("Error creating or updating bookmark:", error);
+      }
 
       if (!isMounted || !id) {
         bookmarkIdRef.current = null; // Clear if failed or unmounted
@@ -390,7 +395,7 @@ function VideoPlayer({
               textShadow: "2px 2px 4px rgba(0,0,0,0.8)",
             },
             encoding: "utf-8",
-            escape: false,
+            escape: true,
           }
         : {};
 
@@ -608,7 +613,7 @@ function VideoPlayer({
       moreVideoAttr: { crossOrigin: "anonymous" },
       subtitle: subtitleConfig,
       icons: {
-        loading: `<img width="60" height="60" src="${loadingImage.src}">`,
+        loading: `<img width="60" height="60" src="${loadingImage.src}" alt="Loading...">`,
       },
     };
 

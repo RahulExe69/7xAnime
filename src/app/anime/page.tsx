@@ -71,7 +71,7 @@ const PageContent = () => {
   const searchParams = useSearchParams();
   const slug = searchParams.get("id") || "";
 
-  const { data: anime, isLoading } = useGetAnimeDetails(slug as string);
+  const { data: anime, isLoading, isError, refetch } = useGetAnimeDetails(slug as string);
   const { auth } = useAuthStore();
   const { bookmarks, createOrUpdateBookMark } = useBookMarks({
     animeID: slug as string,
@@ -81,11 +81,8 @@ const PageContent = () => {
   const [selected, setSelected] = useState(bookmarks?.[0]?.status || "");
 
   useEffect(() => {
-    const currentStatus = bookmarks?.[0]?.status;
-    if (currentStatus && currentStatus !== selected) {
-      setSelected(currentStatus);
-    }
-  }, [bookmarks, selected]);
+    setSelected(bookmarks?.[0]?.status || "");
+  }, [slug, bookmarks]);
 
   const handleSelect = async (value: string) => {
     if (!auth) {
@@ -108,9 +105,41 @@ const PageContent = () => {
     }
   };
 
-  return isLoading || !anime ? (
-    <Loading />
-  ) : (
+  if (isLoading) {
+    return <Loading />;
+  }
+
+  if (isError || !anime) {
+    return (
+      <Container className="flex min-h-[70vh] flex-col items-center justify-center gap-4 pt-24 text-center text-white">
+        <h1 className="text-2xl font-bold">Could not load anime details</h1>
+        <p className="max-w-md text-sm text-zinc-400">
+          {!slug
+            ? "No anime ID was provided in the link."
+            : "The anime information could not be loaded right now. Please try again."}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {slug && (
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-xl bg-[#ff3b72] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#ed245c]"
+            >
+              Retry
+            </button>
+          )}
+          <a
+            href={ROUTES.HOME}
+            className="rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-sm font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+          >
+            Back to Home
+          </a>
+        </div>
+      </Container>
+    );
+  }
+
+  return (
     <div className="relative z-10 w-full pb-8 text-[#211e38] dark:text-white">
       <div className="relative h-[26vh] min-h-[190px] w-full overflow-hidden md:h-[34vh] md:min-h-[280px]">
         <Image
@@ -169,14 +198,14 @@ const PageContent = () => {
 
             <TabsTrigger
               value="episodes"
-              className="md:text-2xl text-lg font-semibold text-[#d1a3b3] data-[state=active]:text-[#ff3b72] dark:text-zinc-300 dark:data-[state=active]:text-[#ff9fbe]"
+              className="rounded-lg px-3 py-2 text-sm font-semibold text-[#d1a3b3] data-[state=active]:bg-[#531426] data-[state=active]:text-[#ff3b72] dark:text-zinc-300 dark:data-[state=active]:bg-[#491323] dark:data-[state=active]:text-[#ff9fbe] sm:text-base"
             >
               Episodes
             </TabsTrigger>
             {anime.anime.info.charactersVoiceActors.length > 0 && (
               <TabsTrigger
                 value="characters"
-                className="md:text-2xl text-lg font-semibold"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-[#d1a3b3] data-[state=active]:bg-[#531426] data-[state=active]:text-[#ff3b72] dark:text-zinc-300 dark:data-[state=active]:bg-[#491323] dark:data-[state=active]:text-[#ff9fbe] sm:text-base"
               >
                 Characters
               </TabsTrigger>
@@ -184,7 +213,7 @@ const PageContent = () => {
             {anime.seasons.length > 0 && (
               <TabsTrigger
                 value="relations"
-                className="md:text-2xl text-lg font-semibold"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-[#d1a3b3] data-[state=active]:bg-[#531426] data-[state=active]:text-[#ff3b72] dark:text-zinc-300 dark:data-[state=active]:bg-[#491323] dark:data-[state=active]:text-[#ff9fbe] sm:text-base"
               >
                 Relations
               </TabsTrigger>
@@ -214,7 +243,7 @@ const PageContent = () => {
                 <span>{anime.anime.moreInfo.status}</span>
 
                 <h3>Season</h3>
-                <span className="capitalize">{}</span>
+                <span className="capitalize">{anime.anime.moreInfo.premiered || "N/A"}</span>
 
                 <h3>Studios</h3>
                 <span>{anime.anime.moreInfo.studios}</span>

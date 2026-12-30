@@ -53,15 +53,16 @@ function AnimeLists({ status, userId }: Props) {
     <>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 mt-10">
         {bookmarks.map((bookmark) => {
-          const latestEpisode = bookmark.expand.watchHistory
-            ? bookmark.expand.watchHistory.sort(
+          const watchHistory = bookmark.expand?.watchHistory;
+          const latestEpisode = Array.isArray(watchHistory) && watchHistory.length > 0
+            ? [...watchHistory].sort(
                 (a, b) => b.episodeNumber - a.episodeNumber,
               )[0]
             : null;
 
           const url = latestEpisode
-            ? `${ROUTES.WATCH}?anime=${bookmark.animeId}&ep=${latestEpisode.episodeNumber}`
-            : `${ROUTES.ANIME_DETAILS}/${bookmark.animeId}`;
+            ? ROUTES.watchAnime(bookmark.animeId, latestEpisode.episodeNumber)
+            : ROUTES.animeDetails(bookmark.animeId);
 
           return (
             <AnimeCard

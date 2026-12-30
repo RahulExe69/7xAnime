@@ -38,8 +38,9 @@ const EpisodePlaylist = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const episodeRefs = useRef<(HTMLDivElement | null)[]>([]);
 
+  const totalEpisodes = episodes?.totalEpisodes || episodes?.episodes?.length || 0;
   const [currentGroup, setCurrentGroup] = useState(
-    `1 - ${Math.min(50, episodes?.totalEpisodes!)}`,
+    `1 - ${Math.min(50, Math.max(1, totalEpisodes))}`,
   );
   const [search, setSearch] = useState("");
 
@@ -213,7 +214,7 @@ const EpisodePlaylist = ({
                   variant={"list"}
                   episode={episode}
                   animeId={animeId}
-                  watchedEpisodes={bookmarks?.[0].expand.watchHistory}
+                  watchedEpisodes={bookmarks?.[0]?.expand?.watchHistory}
                 />
               </div>
             ))}

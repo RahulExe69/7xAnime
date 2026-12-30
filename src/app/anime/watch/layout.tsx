@@ -101,12 +101,12 @@ const LayoutContent = (props: Props) => {
     },
     {
       label: "Plan to watch",
-      value: "plan_to_watch",
+      value: "plan to watch",
       icon: BookmarkCheck,
     },
     {
       label: "On Hold",
-      value: "on_hold",
+      value: "on hold",
       icon: Hand,
     },
     {
@@ -206,7 +206,7 @@ const LayoutContent = (props: Props) => {
             <h1 className="z-[100] text-xl font-bold tracking-tight sm:text-2xl">
               {anime?.anime.info.name}
             </h1>
-            <p className="line-clamp-3 text-sm leading-6 text-zinc-300">{parse(anime?.anime.info.description as string)}</p>
+            <div className="line-clamp-3 text-sm leading-6 text-zinc-300">{parse(anime?.anime.info.description || "")}</div>
           </div>
         </div>
 
