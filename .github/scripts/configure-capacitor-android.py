@@ -439,62 +439,56 @@ for previous_output in (portrait_dir / "splash_squircle.png", portrait_dir / "sp
     if previous_output.exists():
         previous_output.unlink()
 
-# Legacy Android uses the composed full-screen drawable. Android 12+ requires a solid
-# windowSplashScreenBackground colour and a separate centered splash icon; use the SVG's
-# own base colour there, and keep the generated window background on the same composition.
+# Legacy Android uses the composed full-screen drawable on the LAUNCH theme only.
+# Android 12+ requires a solid windowSplashScreenBackground colour and a separate
+# centered splash icon. Never replace android:background globally across styles.xml:
+# Capacitor's running theme (AppTheme.NoActionBar) defines android:background=@null,
+# and overwriting it paints the 1080x1920 7x splash onto runtime Views, dialogs, and
+# text-selection FloatingToolbar popups during gestures.
 style_files = sorted({*resource_root.glob("values*/styles.xml"), *resource_root.glob("values*/themes.xml")})
-legacy_refs = 0
-animated_icon_refs = 0
-background_color_refs = 0
-for styles in style_files:
-    styles_text = styles.read_text(encoding="utf-8")
-    styles_text, legacy_count = re.subn(
-        r'(<item\s+name="android:background">)\s*[^<]*\s*(</item>)',
-        r'\g<1>@drawable/splash_composed\g<2>',
-        styles_text,
-    )
-    styles_text, icon_count = re.subn(
-        r'(<item\s+name="(?:android:)?windowSplashScreenAnimatedIcon">)\s*[^<]*\s*(</item>)',
-        r'\g<1>@drawable/splash_foreground\g<2>',
-        styles_text,
-    )
-    styles_text, color_count = re.subn(
-        r'(<item\s+name="(?:android:)?windowSplashScreenBackground">)\s*[^<]*\s*(</item>)',
-        r'\g<1>#1E0D1B\g<2>',
-        styles_text,
-    )
-    if legacy_count or icon_count or color_count:
-        styles.write_text(styles_text, encoding="utf-8")
-    legacy_refs += legacy_count
-    animated_icon_refs += icon_count
-    background_color_refs += color_count
 
-# Capacitor 8's generated launch theme inherits Theme.SplashScreen but only
-# includes android:background. The AndroidX SplashScreen attributes are not
-# present in the template, so replacement-only logic silently has nothing to
-# replace. Explicitly create/update them in the launch theme and restore the
-# regular app theme after the system splash is dismissed.
 launch_style_pattern = re.compile(
     r'(?P<opening><style\b(?=[^>]*\bname=["\']AppTheme\.NoActionBarLaunch["\'])[^>]*>)'
     r'(?P<body>.*?)'
     r'(?P<closing></style>)',
     re.DOTALL,
 )
+main_style_pattern = re.compile(
+    r'(?P<opening><style\b(?=[^>]*\bname=["\']AppTheme\.NoActionBar["\'])[^>]*>)'
+    r'(?P<body>.*?)'
+    r'(?P<closing></style>)',
+    re.DOTALL,
+)
 required_launch_items = (
+    ("android:windowBackground", "@drawable/splash_composed"),
+    ("android:background", "@drawable/splash_composed"),
     ("windowSplashScreenAnimatedIcon", "@drawable/splash_foreground"),
     ("windowSplashScreenBackground", "#1E0D1B"),
     ("postSplashScreenTheme", "@style/AppTheme.NoActionBar"),
 )
+required_main_items = (
+    ("android:background", "@null"),
+    ("android:windowBackground", "#0b0307"),
+)
 
-def configure_launch_style(match: re.Match[str]) -> str:
+def upsert_style_items(match: re.Match[str], items: tuple[tuple[str, str], ...]) -> str:
     body = match.group("body")
-    for item_name, item_value in required_launch_items:
-        item_pattern = re.compile(
-            r'(<item\b(?=[^>]*\bname=["\'](?:android:)?'
-            + re.escape(item_name)
-            + r'["\'])[^>]*>).*?(</item>)',
-            re.DOTALL,
-        )
+    for item_name, item_value in items:
+        raw_name = item_name.split(":", 1)[-1]
+        if item_name.startswith("android:"):
+            item_pattern = re.compile(
+                r'(<item\b(?=[^>]*\bname=["\']'
+                + re.escape(item_name)
+                + r'["\'])[^>]*>).*?(</item>)',
+                re.DOTALL,
+            )
+        else:
+            item_pattern = re.compile(
+                r'(<item\b(?=[^>]*\bname=["\'](?:android:)?'
+                + re.escape(raw_name)
+                + r'["\'])[^>]*>).*?(</item>)',
+                re.DOTALL,
+            )
         body, replaced = item_pattern.subn(
             lambda item: item.group(1) + item_value + item.group(2),
             body,
@@ -507,32 +501,42 @@ def configure_launch_style(match: re.Match[str]) -> str:
     return match.group("opening") + body + match.group("closing")
 
 launch_styles_configured = 0
+main_styles_configured = 0
 for styles in style_files:
     styles_text = styles.read_text(encoding="utf-8")
-    styles_text, configured_count = launch_style_pattern.subn(
-        configure_launch_style,
+    styles_text, launch_count = launch_style_pattern.subn(
+        lambda match: upsert_style_items(match, required_launch_items),
         styles_text,
     )
-    if configured_count:
+    styles_text, main_count = main_style_pattern.subn(
+        lambda match: upsert_style_items(match, required_main_items),
+        styles_text,
+    )
+    if launch_count or main_count:
         styles.write_text(styles_text, encoding="utf-8")
-        launch_styles_configured += configured_count
+        launch_styles_configured += launch_count
+        main_styles_configured += main_count
 
 if launch_styles_configured == 0:
     splash_fail("Could not find AppTheme.NoActionBarLaunch to configure AndroidX splash attributes.")
+if main_styles_configured == 0:
+    splash_fail("Could not find AppTheme.NoActionBar to clear runtime splash background leakage.")
 
-if legacy_refs < 1 and not any(
-    "@drawable/splash_composed" in styles.read_text(encoding="utf-8") for styles in style_files
-):
+all_styles_text = "\n".join(styles.read_text(encoding="utf-8") for styles in style_files)
+if "@drawable/splash_composed" not in all_styles_text:
     splash_fail("Could not find or configure the native launch window background.")
-if animated_icon_refs < 1 and not any(
-    "@drawable/splash_foreground" in styles.read_text(encoding="utf-8") for styles in style_files
-):
+if "@drawable/splash_foreground" not in all_styles_text:
     splash_fail("Could not find or configure the Android splash foreground icon.")
-if background_color_refs < 1 and not any(
-    re.search(r'<item\s+name="windowSplashScreenBackground">\s*#1E0D1B\s*</item>', styles.read_text(encoding="utf-8"))
-    for styles in style_files
-):
+if not re.search(r'<item\s+name="windowSplashScreenBackground">\s*#1E0D1B\s*</item>', all_styles_text):
     splash_fail("Could not configure Android 12+ splash base colour.")
+for main_match in main_style_pattern.finditer(all_styles_text):
+    main_body = main_match.group("body")
+    if "splash_composed" in main_body or "splash_foreground" in main_body:
+        splash_fail("Runtime AppTheme.NoActionBar must never inherit splash artwork.")
+    if not re.search(r'<item\s+name="android:background">\s*@null\s*</item>', main_body):
+        splash_fail("Runtime AppTheme.NoActionBar must keep android:background set to @null.")
+    if not re.search(r'<item\s+name="android:windowBackground">\s*#0b0307\s*</item>', main_body):
+        splash_fail("Runtime AppTheme.NoActionBar must set a solid #0b0307 windowBackground.")
 
 print(
     "Configured native splash from the 7x product SVG and byte-identical foreground PNG; "

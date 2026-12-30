@@ -1,11 +1,14 @@
 "use client";
 
-import React, { ReactNode, useEffect, useState } from "react";
+import React, { ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "react-query";
+import { hydrateHomeQueryCache, subscribeHomeQueryCache } from "@/lib/home-cache";
 
 type Props = {
   children: ReactNode;
 };
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const QueryProvider = (props: Props) => {
   const [queryClient] = useState(
@@ -15,12 +18,18 @@ const QueryProvider = (props: Props) => {
           queries: {
             refetchOnWindowFocus: false,
             staleTime: 1000 * 60 * 5,
+            cacheTime: 1000 * 60 * 30,
           },
         },
       }),
   );
 
+  useIsomorphicLayoutEffect(() => {
+    hydrateHomeQueryCache(queryClient);
+  }, [queryClient]);
+
   useEffect(() => {
+    const unsubscribe = subscribeHomeQueryCache(queryClient);
     if (typeof window !== "undefined" && window.localStorage) {
       if (!localStorage.getItem("kitsune_v3_migrated")) {
         console.log("Migration: Clearing legacy local storage watched records.");
@@ -29,7 +38,8 @@ const QueryProvider = (props: Props) => {
         localStorage.setItem("kitsune_v3_migrated", "true");
       }
     }
-  }, []);
+    return unsubscribe;
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -39,4 +49,3 @@ const QueryProvider = (props: Props) => {
 };
 
 export default QueryProvider;
-

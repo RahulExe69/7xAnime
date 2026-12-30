@@ -23,30 +23,51 @@ public final class LocalAnimeBackendPlugin extends Plugin {
     private static final ExecutorService STARTER = Executors.newSingleThreadExecutor();
     private static volatile String apiToken;
 
-    @PluginMethod
-    public void start(PluginCall call) {
+    /** Begin booting the bundled Python API before the WebView finishes hydrating. */
+    public static void prewarm(android.content.Context context) {
+        if (context == null || apiToken != null) {
+            return;
+        }
+        final android.content.Context appContext = context.getApplicationContext();
         STARTER.execute(() -> {
             try {
-                String token = apiToken;
-                if (token == null) {
-                    synchronized (LocalAnimeBackendPlugin.class) {
-                        token = apiToken;
-                        if (token == null) {
-                            if (!Python.isStarted()) {
-                                Python.start(new AndroidPlatform(getContext()));
-                            }
-                            PyObject module = Python.getInstance().getModule("local_api");
-                            module.callAttr("start_background");
-                            token = module.callAttr("get_token").toString();
-                            if (token == null || token.trim().isEmpty()) {
-                                throw new IllegalStateException("Python backend did not return its local token");
-                            }
-                            waitUntilReady();
-                            apiToken = token;
-                        }
-                    }
-                }
+                ensureStarted(appContext);
+            } catch (Exception error) {
+                Log.w(TAG, "Background prewarm did not complete; will retry on request", error);
+            }
+        });
+    }
 
+    private static String ensureStarted(android.content.Context context) throws Exception {
+        String token = apiToken;
+        if (token != null) {
+            return token;
+        }
+        synchronized (LocalAnimeBackendPlugin.class) {
+            token = apiToken;
+            if (token == null) {
+                if (!Python.isStarted()) {
+                    Python.start(new AndroidPlatform(context.getApplicationContext()));
+                }
+                PyObject module = Python.getInstance().getModule("local_api");
+                module.callAttr("start_background");
+                token = module.callAttr("get_token").toString();
+                if (token == null || token.trim().isEmpty()) {
+                    throw new IllegalStateException("Python backend did not return its local token");
+                }
+                waitUntilReady();
+                apiToken = token;
+            }
+        }
+        return token;
+    }
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        final android.content.Context context = getContext();
+        STARTER.execute(() -> {
+            try {
+                String token = ensureStarted(context);
                 JSObject result = new JSObject();
                 result.put("baseUrl", BASE_URL);
                 result.put("token", token);
@@ -60,12 +81,15 @@ public final class LocalAnimeBackendPlugin extends Plugin {
 
     private static void waitUntilReady() throws Exception {
         Exception lastError = null;
-        for (int attempt = 0; attempt < 48; attempt++) {
+        long elapsedMs = 0L;
+        int attempt = 0;
+        final long timeoutMs = 12_000L;
+        while (elapsedMs < timeoutMs) {
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URL(BASE_URL + "/api/health").openConnection();
-                connection.setConnectTimeout(500);
-                connection.setReadTimeout(500);
+                connection.setConnectTimeout(400);
+                connection.setReadTimeout(400);
                 connection.setRequestMethod("GET");
                 if (connection.getResponseCode() == 200) {
                     try (InputStream input = connection.getInputStream()) {
@@ -84,7 +108,10 @@ public final class LocalAnimeBackendPlugin extends Plugin {
                     connection.disconnect();
                 }
             }
-            Thread.sleep(250);
+            long sleepMs = attempt < 12 ? 50L : attempt < 28 ? 100L : 200L;
+            Thread.sleep(sleepMs);
+            elapsedMs += sleepMs;
+            attempt++;
         }
         throw new IllegalStateException(
             "Local API did not become ready within 12 seconds",

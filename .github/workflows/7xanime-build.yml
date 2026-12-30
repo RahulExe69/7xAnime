@@ -171,6 +171,7 @@ jobs:
               "streamingWebChromeClient.handleBackPressed()",
               "streamingWebChromeClient.stopFullscreenForBackground()",
               "applySevenXSystemBarTheme();",
+              "LocalAnimeBackendPlugin.prewarm(",
               "installPlayerSwipeObserver();",
               "setStatusBarColor",
               "setNavigationBarColor",
@@ -393,7 +394,7 @@ jobs:
           if 'id="episode-list"' not in watch_section or "AnimeEpisodes animeId={animeIdParam}" not in watch_section:
               raise SystemExit("Watch page no longer exposes its episode selector")
           viewport = Path("src/components/player-viewport.tsx").read_text(encoding="utf-8")
-          if "transitionOriginRef" not in viewport or 'transformOrigin = "top left"' not in viewport or "left = origin.left + (target.left - origin.left) * progress" not in viewport or "top = followVerticalDistance == null" not in viewport or 'node.style.zIndex = "10002"' not in viewport or "overflow-hidden isolate bg-black" not in viewport:
+          if "transitionOriginRef" not in viewport or 'transformOrigin = "top left"' not in viewport or "left = origin.left + (target.left - origin.left) * shapeProgress" not in viewport or "top = followVerticalDistance == null" not in viewport or 'node.style.zIndex = "10002"' not in viewport or "overflow-hidden isolate bg-black" not in viewport:
               raise SystemExit("Mini-player motion must stay anchored to the finger, paint above page siblings, and clip fullscreen content")
           if "Blocked navigation to known advertising host" not in nav:
               raise SystemExit("Known ad-network document navigation is not blocked")
@@ -472,11 +473,13 @@ jobs:
           if play_helper.count('postMessage({ event: "play" }') != 1 or "playVideo" in play_helper or "PLAYER_JS_VERSION" in play_helper:
               raise SystemExit("Foreground recovery must send one resume command, not a burst of conflicting provider play protocols")
           viewport_source = Path("src/components/player-viewport.tsx").read_text(encoding="utf-8")
-          if 'direction === "collapse" && !isMiniPlayer && routeContent && collapseTarget && collapseOrigin' not in viewport_source:
-              raise SystemExit("Mini-player collapse must transform the whole watch page as one shared surface")
-          if 'routeContent.style.scale = String(sharedScale)' not in viewport_source or 'routeContent.style.translate = `${currentLeft - collapseOrigin.left}px ${currentTop - collapseOrigin.top}px`' not in viewport_source:
-              raise SystemExit("Watch-page and player motion must share the same scale and drag trajectory")
-          print("Provider-agnostic filter-list engine, session-preserving background lifecycle, shared watch-page/player collapse, warning-card removal, approved 7xAnime branding, fullscreen and seeking gestures are wired.")
+          if 'updateMiniOffset({ x: 0, y: 0 })' not in viewport_source or 'element.style.translate = `0px ${isAbovePlayer ? verticalShift * 0.3 : verticalShift}px`' not in viewport_source:
+              raise SystemExit("YouTube-style collapse must glide sibling content straight down without horizontal postcard shrinking and reset mini offset on expand")
+          if "main_style_pattern" not in launcher_script or "AppTheme.NoActionBar must never inherit splash artwork" not in launcher_script:
+              raise SystemExit("Android theme setup must isolate splash artwork to AppTheme.NoActionBarLaunch only")
+          if "hydrateHomeQueryCache" not in Path("src/providers/query-provider.tsx").read_text(encoding="utf-8"):
+              raise SystemExit("Home query cache hydration must remain wired in QueryProvider")
+          print("Provider-agnostic filter-list engine, session-preserving background lifecycle, YouTube-style mini-player swipe, isolated splash theme, Home startup cache, approved 7xAnime branding, fullscreen and seeking gestures are wired.")
           PY
 
       # Test the exact patched Python tree that Chaquopy packages in the APK,
